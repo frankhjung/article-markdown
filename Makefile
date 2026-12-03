@@ -47,6 +47,7 @@ new-article: ## Create a new article with boilerplate (usage: make new-article n
 	@ln -f files/puppeteer.json "$(name)/files/puppeteer.json"
 	@mkdir -p "$(name)/images"
 	@cp images/banner.jpg "$(name)/images/banner.jpg"
+	@git switch -c "$(name)"
 	@echo "Article '$(name)' created successfully:"
 	@find "$(name)/" -type f
 
