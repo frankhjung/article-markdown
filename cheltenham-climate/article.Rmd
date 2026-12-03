@@ -1,0 +1,935 @@
+---
+title: "Is Cheltenham Actually Getting Hotter? 55 Years of Local Weather Data"
+author: "[Frank Jung](https://www.linkedin.com/in/frankjung/)"
+date: "`r format(Sys.time(), format='%d %B %Y')`"
+tags: [climate, melbourne, cheltenham, r, data-analysis]
+---
+
+![Coloured-pencil illustration of a Stevenson screen, windsock, and light aircraft taking off over warming-striped runway grass at Moorabbin Airport](images/banner.jpg)
+
+```{r setup, include=FALSE, echo=FALSE, message=FALSE, warning=FALSE}
+# Global knitr chunk defaults and required packages
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  dev = "png",
+  dpi = 150,
+  fig.align = "center",
+  fig.width = 8,
+  fig.height = 5
+)
+library(ggplot2)
+library(knitr)
+
+# Shared theme and color tokens aligned with files/article.css
+climate_palette <- c(
+  primary = "#1771ad",
+  warm = "#c0392b",
+  mid = "#f7f7f7",
+  ink = "#333333",
+  muted = "#666666",
+  grid = "#e5e7eb"
+)
+
+climate_caption <- paste(
+  "Source: Bureau of Meteorology",
+  "(Station 086077, Moorabbin Airport)"
+)
+
+#' Build the shared ggplot2 theme for all climate charts
+#'
+#' @description Configures typography, opaque white backgrounds, gridlines,
+#'   facet strip alignment, and top-left legend placement anchored to
+#'   `climate_palette`.
+#' @param base_size Numeric base font size in points.
+#' @return A `ggplot2` theme object.
+theme_climate <- function(base_size = 12) {
+  theme_minimal(base_size = base_size) +
+    theme(
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      plot.title = element_text(
+        color = climate_palette[["ink"]],
+        face = "bold",
+        margin = margin(b = 4)
+      ),
+      plot.subtitle = element_text(
+        color = climate_palette[["muted"]],
+        size = rel(0.9),
+        margin = margin(b = 10)
+      ),
+      plot.caption = element_text(
+        color = climate_palette[["muted"]],
+        size = rel(0.8),
+        hjust = 0,
+        margin = margin(t = 10)
+      ),
+      axis.title = element_text(color = climate_palette[["ink"]]),
+      axis.text = element_text(color = climate_palette[["muted"]]),
+      strip.text = element_text(
+        color = climate_palette[["ink"]],
+        face = "bold",
+        hjust = 0
+      ),
+      panel.spacing = grid::unit(1.2, "lines"),
+      # Keep explicit grid elements; plots suppress axes individually as needed
+      panel.grid.major = element_line(
+        color = climate_palette[["grid"]],
+        linewidth = 0.4
+      ),
+      panel.grid.minor = element_blank(),
+      legend.position = "top",
+      legend.justification = "left",
+      legend.title = element_blank(),
+      legend.key.width = grid::unit(0.85, "cm"),
+      plot.margin = margin(12, 12, 12, 12)
+    )
+}
+
+theme_set(theme_climate())
+
+#' Create a diverging blue-white-red fill scale for temperature plots
+#'
+#' @description Maps cooler temperatures to primary blue and warmer values to
+#'   crimson around a specified midpoint.
+#' @param midpoint Numeric reference value mapped to neutral mid-tone.
+#' @param ... Additional arguments forwarded to `scale_fill_gradient2()`.
+#' @return A `ggplot2` continuous fill scale.
+scale_temp_diverging <- function(midpoint, ...) {
+  scale_fill_gradient2(
+    low = climate_palette[["primary"]],
+    mid = climate_palette[["mid"]],
+    high = climate_palette[["warm"]],
+    midpoint = midpoint,
+    ...
+  )
+}
+
+#' Add an OLS linear trend layer with a 95% confidence ribbon
+#'
+#' @description Wraps `geom_smooth(method = "lm")` using the shared warm
+#'   crimson styling and a legend entry label.
+#' @param label Character legend label mapped to the trend line color.
+#' @param linewidth Numeric line width for the fitted regression line.
+#' @return A `ggplot2` layer object.
+geom_linear_trend <- function(label = "Linear Trend (95% CI)",
+                              linewidth = 1.1) {
+  # Eagerly evaluate `label` and inject via `!!` so aes() does not treat it
+  # as a data-frame column name
+  force(label)
+  geom_smooth(
+    aes(color = !!label),
+    method = "lm",
+    formula = y ~ x,
+    se = TRUE,
+    fill = climate_palette[["warm"]],
+    alpha = 0.15,
+    linewidth = linewidth
+  )
+}
+
+#' Format a y-axis label with degree Celsius units
+#'
+#' @description Constructs a plotmath expression appending `(°C)` to a label.
+#' @param prefix Character axis title prefix before the unit suffix.
+#' @return A language expression suitable for `labs(y = ...)`.
+temp_axis_label <- function(prefix = "Temperature") {
+  bquote(.(prefix) ~ "(" * degree * "C)")
+}
+
+# Data ingestion, transformation, and date helpers
+
+#' Load and validate a BOM daily maximum temperature CSV
+#'
+#' @description Verifies file existence and required BOM columns before parsing.
+#' @param path Character file path to the BOM CSV dataset.
+#' @return A raw `data.frame` preserving original BOM column headers.
+load_bom_data <- function(path) {
+  if (!file.exists(path)) {
+    stop("BOM CSV file not found: ", path, call. = FALSE)
+  }
+  required_cols <- c(
+    "Year",
+    "Month",
+    "Day",
+    "Maximum temperature (Degree C)",
+    "Quality"
+  )
+  raw <- read.csv(path, check.names = FALSE)
+  missing_cols <- setdiff(required_cols, names(raw))
+  if (length(missing_cols) > 0L) {
+    stop(
+      "Missing required columns: ",
+      paste(missing_cols, collapse = ", "),
+      call. = FALSE
+    )
+  }
+  raw
+}
+
+#' Clean raw BOM temperature records
+#'
+#' @description Extracts standardized columns and removes rows missing daily
+#'   maximum temperature readings.
+#' @param raw Raw `data.frame` returned by `load_bom_data()`.
+#' @return A cleaned `data.frame` with non-missing `maximum` values.
+clean_climate_data <- function(raw) {
+  df <- data.frame(
+    year = as.integer(raw[["Year"]]),
+    month = as.integer(raw[["Month"]]),
+    day = as.integer(raw[["Day"]]),
+    maximum = as.numeric(raw[["Maximum temperature (Degree C)"]]),
+    quality = as.character(raw[["Quality"]]),
+    stringsAsFactors = FALSE
+  )
+  df[!is.na(df[["maximum"]]), ]
+}
+
+#' Aggregate group means alongside observation counts
+#'
+#' @description Computes group-wise means and sample sizes, merging both into
+#'   one summary frame with `_mean` and `_n` suffixes.
+#' @param df Input `data.frame`.
+#' @param formula Aggregation formula passed to `aggregate()`.
+#' @param by_cols Character vector of grouping column names for merging.
+#' @return A merged `data.frame` containing group means and observation counts.
+aggregate_mean_count <- function(df, formula, by_cols) {
+  avg_df <- aggregate(formula, data = df, FUN = mean)
+  cnt_df <- aggregate(formula, data = df, FUN = length)
+  merge(
+    avg_df,
+    cnt_df,
+    by = by_cols,
+    suffixes = c("_mean", "_n")
+  )
+}
+
+#' Return calendar day count for a given year and month
+#'
+#' @param year Integer calendar year.
+#' @param month Integer calendar month (1-12).
+#' @return Integer number of days in that month.
+days_in_month <- function(year, month) {
+  base_days <- c(31L, 28L, 31L, 30L, 31L, 30L, 31L, 31L, 30L, 31L, 30L, 31L)
+  is_leap <- (year %% 4L == 0L & year %% 100L != 0L) | (year %% 400L == 0L)
+  ifelse(month == 2L & is_leap, 29L, base_days[month])
+}
+
+#' Format a single-row date record as YYYY-MM-DD
+#'
+#' @param row Single-row `data.frame` with `year`, `month`, and `day` fields.
+#' @return Character ISO-8601 date string.
+format_date_iso <- function(row) {
+  sprintf("%d-%02d-%02d", row[["year"]], row[["month"]], row[["day"]])
+}
+
+#' Format a single-row date record as Day Month Year
+#'
+#' @param row Single-row `data.frame` with `year`, `month`, and `day` fields.
+#' @return Character human-readable date string.
+format_date_long <- function(row) {
+  sprintf(
+    "%d %s %d",
+    row[["day"]],
+    month.name[row[["month"]]],
+    row[["year"]]
+  )
+}
+```
+
+```{r setup-fit, include=FALSE, ref.label="fit-helper"}
+```
+
+```{r setup-anomaly, include=FALSE, ref.label="anomaly-helper"}
+```
+
+```{r setup-lede, include=FALSE, echo=FALSE, message=FALSE, warning=FALSE}
+# Preload dataset once in setup so inline lede stats share one source of truth
+raw_data <- load_bom_data("files/IDCJAC0010_086077_1800_Data.csv")
+climate_data <- clean_climate_data(raw_data)
+
+anomaly_data <- compute_daily_anomalies(climate_data)
+annual_anomaly <- aggregate(anomaly ~ year, data = anomaly_data, FUN = mean)
+anom_trend <- fit_temp_trend(annual_anomaly, "year", "anomaly")
+
+span_years <- max(climate_data[["year"]]) - min(climate_data[["year"]])
+lede <- list(
+  year_min = min(climate_data[["year"]]),
+  year_max = max(climate_data[["year"]]),
+  span_years = span_years,
+  anom_decade = round(anom_trend$decade_rate, 2),
+  anom_total = round(anom_trend$slope_year * span_years, 1)
+)
+```
+
+Is Melbourne's warming visible in my own backyard? I tested it with
+`r lede$span_years` years (`r lede$year_min`–`r lede$year_max`) of daily maximum
+temperatures from Moorabbin Airport, the Bureau of Meteorology station right
+next to Cheltenham. Once the seasons are stripped out, daytime highs have risen
+by roughly `r lede$anom_decade` °C a decade—about `r lede$anom_total` °C across
+the fitted record. All four seasons trend upward, winter and spring most
+clearly.
+
+I first started this project in October 2021 out of simple curiosity: could a
+warming trend show up over a relatively short local record? Fair warning: I am a
+curious local with R, not a climatologist, so the method and its caveats are
+laid out openly below.
+
+## Where the Numbers Come From
+
+The readings come from Australian Bureau of Meteorology (BOM) weather station
+086077 at Moorabbin Airport, immediately adjacent to Cheltenham
+(`37.98° S, 145.10° E`, elevation 12 m; see the
+[Station 086077 climate summary][bom-station] and
+[Climate Data Online][bom-cdo]).
+
+You can download the dataset from the [BOM daily maximum temperature
+archive][bom-archive]; I keep a local copy at
+`files/IDCJAC0010_086077_1800_Data.csv`. According to BOM's product notes
+(`IDCJAC0010_086077_1800_Note.txt`), each observation carries a quality flag:
+`Y` for completed quality control, or `N` where quality control is not yet
+complete (no significant errors detected so far) or the exact date is uncertain.
+
+## Tidying Up 55 Years of Readings
+
+Before drawing any trend lines, let's check what the Bureau actually gave
+us—starting with five days from January 1980.
+
+```{r load-data}
+# Preview five early 1980 rows with zero-padded 6-digit BOM station ID
+preview_rows <- head(raw_data[raw_data[["Year"]] == 1980L, ], 5)
+preview_rows[["Bureau of Meteorology station number"]] <- sprintf(
+  "%06d",
+  as.integer(preview_rows[["Bureau of Meteorology station number"]])
+)
+
+kable(
+  preview_rows,
+  row.names = FALSE,
+  col.names = c(
+    "Product",
+    "Station",
+    "Year",
+    "Month",
+    "Day",
+    "Max Temp (°C)",
+    "Accum. Days",
+    "Quality"
+  )
+)
+```
+
+Weather records are rarely spotless. Next, I drop blank readings and map where
+the gaps sit.
+
+```{r clean-data}
+# Count total, missing, and valid daily records
+n_total <- nrow(raw_data)
+n_valid <- nrow(climate_data)
+n_missing <- n_total - n_valid
+
+# Isolate the initial Jan-Jul 1971 gap before max temp recording started
+is_1971_gap <- is.na(raw_data[["Maximum temperature (Degree C)"]]) &
+  raw_data[["Year"]] == 1971L &
+  raw_data[["Month"]] <= 7L
+n_gap_1971_early <- sum(is_1971_gap)
+pct_gap_1971_early <- round(100 * n_gap_1971_early / n_missing, 1)
+
+# Count missing days in patchy benchmark years dynamically
+missing_raw <- raw_data[
+  is.na(raw_data[["Maximum temperature (Degree C)"]]),
+]
+n_miss_1992 <- sum(missing_raw[["Year"]] == 1992L)
+n_miss_1995 <- sum(missing_raw[["Year"]] == 1995L)
+n_miss_1995_may <- sum(
+  missing_raw[["Year"]] == 1995L & missing_raw[["Month"]] == 5L
+)
+n_miss_1995_mar <- sum(
+  missing_raw[["Year"]] == 1995L & missing_raw[["Month"]] == 3L
+)
+
+# Identify incomplete calendar years (< 350 valid daily readings)
+days_per_year <- aggregate(maximum ~ year, data = climate_data, FUN = length)
+names(days_per_year)[2] <- "n_days"
+partial_years <- days_per_year[days_per_year[["n_days"]] < 350L, ]
+partial_labels <- sprintf(
+  "%d (%d days)",
+  partial_years[["year"]],
+  partial_years[["n_days"]]
+)
+
+# Record exact start and end dates with valid readings
+first_date <- format_date_iso(climate_data[1L, ])
+last_date <- format_date_iso(climate_data[nrow(climate_data), ])
+last_date_long <- format_date_long(climate_data[nrow(climate_data), ])
+
+# Quantify provisional Quality = N observations and their year span
+qual_n_rows <- climate_data[climate_data[["quality"]] == "N", ]
+n_qual_n <- nrow(qual_n_rows)
+pct_qual_n <- round(100 * n_qual_n / n_valid, 1)
+qual_n_min_yr <- min(qual_n_rows[["year"]])
+qual_n_max_yr <- max(qual_n_rows[["year"]])
+
+# Summarize BOM quality-control flags across valid observations
+quality_summary <- data.frame(
+  Metric = c(
+    "Total daily rows",
+    "Missing temperature rows",
+    "Valid observations",
+    "Quality = Y (verified)",
+    "Quality = N (provisional)",
+    "Quality blank"
+  ),
+  Count = c(
+    n_total,
+    n_missing,
+    n_valid,
+    sum(climate_data[["quality"]] == "Y", na.rm = TRUE),
+    n_qual_n,
+    sum(climate_data[["quality"]] == "", na.rm = TRUE)
+  )
+)
+
+kable(quality_summary, row.names = FALSE)
+```
+
+Out of `r format(n_total, big.mark = ",")` daily rows, `r n_missing` are blank,
+leaving `r format(n_valid, big.mark = ",")` valid days from `r first_date` to
+`r last_date`. Nearly half of those blanks (`r n_gap_1971_early` rows,
+`r pct_gap_1971_early`%) sit in January–July 1971 before maximum temperature
+recording began on `r first_date`.
+
+Six years fall below 350 valid readings: `r paste(partial_labels, collapse =
+", ")`. That includes missing months in 1992 (`r n_miss_1992` missing days,
+including all of July and August plus most of September), scattered gaps in 1995
+(`r n_miss_1995` missing days, led by `r n_miss_1995_may` in May and
+`r n_miss_1995_mar` in March), smaller dips in 1993–1994, and partial 2026
+(ending `r last_date_long`). Meanwhile, `r format(n_qual_n, big.mark = ",")`
+valid readings (`r pct_qual_n`%) carry `Quality = N`, spanning
+`r qual_n_min_yr`–`r qual_n_max_yr`.
+
+```{r coverage-heatmap, fig.height=4}
+# Count valid daily observations per year and month across 1971-2026
+obs_counts <- aggregate(
+  maximum ~ year + month,
+  data = climate_data,
+  FUN = length
+)
+names(obs_counts)[3] <- "n_obs"
+
+full_grid <- expand.grid(
+  year = seq(min(climate_data[["year"]]), max(climate_data[["year"]])),
+  month = 1:12
+)
+coverage_df <- merge(
+  full_grid,
+  obs_counts,
+  by = c("year", "month"),
+  all.x = TRUE
+)
+coverage_df[["n_obs"]][is.na(coverage_df[["n_obs"]])] <- 0L
+coverage_df[["n_expected"]] <- days_in_month(
+  coverage_df[["year"]],
+  coverage_df[["month"]]
+)
+coverage_df[["pct_observed"]] <- pmin(
+  100,
+  100 * coverage_df[["n_obs"]] / coverage_df[["n_expected"]]
+)
+
+ggplot(
+  coverage_df,
+  aes(
+    x = year,
+    y = factor(month, levels = 12:1, labels = rev(month.abb)),
+    fill = pct_observed
+  )
+) +
+  geom_tile(color = "white", linewidth = 0.25) +
+  scale_fill_gradient(
+    low = climate_palette[["mid"]],
+    high = climate_palette[["primary"]],
+    limits = c(0, 100),
+    name = "Observed (%)"
+  ) +
+  scale_x_continuous(breaks = seq(1975L, 2025L, by = 5L), expand = c(0.01, 0)) +
+  labs(
+    title = "Monthly Observation Coverage: Moorabbin Airport (1971-2026)",
+    subtitle = "Percentage of calendar days with valid daily maximum readings",
+    x = "Year",
+    y = NULL,
+    caption = climate_caption
+  ) +
+  theme(
+    panel.grid.major = element_blank(),
+    legend.position = "bottom",
+    legend.justification = "center",
+    legend.key.width = grid::unit(1.4, "cm"),
+    legend.title = element_text(
+      color = climate_palette[["ink"]],
+      size = rel(0.85)
+    )
+  )
+```
+
+## Melbourne's Familiar Seasonal Swing
+
+Start with the big picture. No surprises for anyone who has lived through a
+Melbourne year: summer bakes, winter shivers, and plenty of spring and autumn
+days swing wildly in between.
+
+```{r monthly-boxplot}
+# Capture station-wide daily extremes for inline prose callouts
+peak_row <- climate_data[which.max(climate_data[["maximum"]]), ]
+cool_row <- climate_data[which.min(climate_data[["maximum"]]), ]
+peak_date <- format_date_long(peak_row)
+cool_date <- format_date_long(cool_row)
+
+# Attach monthly medians so each box shades smoothly from cool blue to warm red
+monthly_medians <- aggregate(
+  maximum ~ month,
+  data = climate_data,
+  FUN = median
+)
+
+boxplot_data <- transform(
+  climate_data,
+  month_median = monthly_medians[["maximum"]][
+    match(month, monthly_medians[["month"]])
+  ]
+)
+
+ggplot(
+  boxplot_data,
+  aes(
+    x = factor(month, levels = 1:12, labels = month.abb),
+    y = maximum,
+    fill = month_median
+  )
+) +
+  geom_boxplot(
+    outlier.alpha = 0.35,
+    outlier.size = 1.4,
+    color = climate_palette[["ink"]],
+    linewidth = 0.45
+  ) +
+  scale_temp_diverging(midpoint = mean(climate_data[["maximum"]])) +
+  labs(
+    title = paste(
+      "Distribution of Daily Maximum Temperatures by Month:",
+      "Moorabbin Airport"
+    ),
+    subtitle = "Daily maximum temperatures grouped by month (1971-2026)",
+    x = "Month",
+    y = temp_axis_label("Temperature"),
+    caption = climate_caption
+  ) +
+  guides(fill = "none") +
+  # Hide vertical gridlines on discrete monthly categories
+  theme(panel.grid.major.x = element_blank())
+```
+
+January and February carry the heat—peaking at a blistering
+`r peak_row[["maximum"]]` °C on `r peak_date`—while the chilliest afternoon
+topped out at just `r cool_row[["maximum"]]` °C on `r cool_date`.
+
+## How Often Does a Whole Month Top 29 °C?
+
+A single scorcher is one thing; a whole month that refuses to cool down is
+another. How often does Cheltenham's monthly average stay above 29 °C?
+
+```{r monthly-averages}
+# Compute monthly mean maximum temperatures alongside observed day counts
+monthly_stats <- aggregate_mean_count(
+  climate_data,
+  maximum ~ year + month,
+  c("year", "month")
+)
+
+# Filter for extreme months averaging above 29 °C and sort chronologically
+hot_months <- monthly_stats[monthly_stats[["maximum_mean"]] > 29.0, ]
+hot_months <- hot_months[order(hot_months[["year"]], hot_months[["month"]]), ]
+
+hot_table <- data.frame(
+  year = hot_months[["year"]],
+  month = month.abb[hot_months[["month"]]],
+  n_days = hot_months[["maximum_n"]],
+  mean_max = round(hot_months[["maximum_mean"]], 2)
+)
+
+kable(
+  hot_table,
+  row.names = FALSE,
+  col.names = c("Year", "Month", "Observed Days", "Mean Max (°C)")
+)
+```
+
+Across the entire record, only six calendar months have cleared 29 °C—three in
+January (1981, 2019, and 2022) and three in February (1983, 1997, and 2000).
+Four of those six occurred before 2001, and February 1997 (26 of 28 days) and
+February 2000 (27 of 29 days) missed a couple of readings.
+
+## Chasing the Hottest Day of Each Year
+
+My first instinct back in 2021 was simple: grab the single hottest day of every
+year and draw a straight line through it. Because 1971 missed January–July
+completely (leaving a partial-year peak of only 34.6 °C), I start from 1972
+(1972–`r lede$year_max`) and use a reusable linear-trend helper:
+
+```{r fit-helper, eval=FALSE}
+#' Fit an ordinary least-squares temperature trend
+#'
+#' @description Models `y_col ~ x_col` and extracts per-decade warming rates,
+#'   95% confidence intervals, R-squared, and p-values.
+#' @param df Input `data.frame` containing predictor and response columns.
+#' @param x_col Character name of the time predictor column (e.g., `"year"`).
+#' @param y_col Character name of the temperature response column.
+#' @return A named list of sample size and regression summary statistics.
+fit_temp_trend <- function(df, x_col, y_col) {
+  model <- lm(reformulate(x_col, response = y_col), data = df)
+  model_sum <- summary(model)
+  ci_year <- confint(model)[x_col, ]
+  slope_year <- coef(model)[[x_col]]
+
+  list(
+    n_years = nrow(df),
+    slope_year = slope_year,
+    decade_rate = slope_year * 10,
+    ci_decade_low = ci_year[[1]] * 10,
+    ci_decade_high = ci_year[[2]] * 10,
+    r_squared = model_sum[["r.squared"]],
+    p_value = model_sum[["coefficients"]][x_col, "Pr(>|t|)"]
+  )
+}
+```
+
+```{r annual-max}
+# Exclude partial 1971 (started 4 August, missing Jan-Feb peak summer)
+annual_max <- aggregate(
+  maximum ~ year,
+  data = climate_data[climate_data[["year"]] >= 1972L, ],
+  FUN = max
+)
+
+# Display earliest five and latest five annual peak temperatures
+rbind(head(annual_max, 5), tail(annual_max, 5)) |>
+  kable(row.names = FALSE, col.names = c("Year", "Annual Max (°C)"))
+
+max_trend_1972 <- fit_temp_trend(annual_max, "year", "maximum")
+```
+
+Plotting those yearly peaks with a [linear least squares][linear-least-squares]
+line gives our first hint of an upward drift.
+
+```{r trend-plot}
+# Plot annual peaks alongside the shared OLS trend and 95% confidence band
+ggplot(annual_max, aes(x = year, y = maximum)) +
+  geom_point(aes(color = "Annual Maximum"), size = 2.4, alpha = 0.85) +
+  geom_linear_trend() +
+  scale_color_manual(
+    values = c(
+      "Annual Maximum" = climate_palette[["primary"]],
+      "Linear Trend (95% CI)" = climate_palette[["warm"]]
+    )
+  ) +
+  labs(
+    title = "Annual Maximum Temperatures: Moorabbin Airport (1972-2026)",
+    subtitle = "Observed annual peaks with ordinary least-squares trend",
+    x = "Year",
+    y = temp_axis_label("Temperature"),
+    caption = climate_caption
+  )
+```
+
+Over 1972–`r lede$year_max`, single-day annual peaks climb at
+`r round(max_trend_1972$decade_rate, 2)` °C per decade (*p* =
+`r signif(max_trend_1972$p_value, 3)`).
+
+Look closer, though, and single-day extremes are noisy. A linear time trend
+explains only about `r round(100 * max_trend_1972$r_squared, 0)`% of the
+year-to-year variation ($R^2$ = `r round(max_trend_1972$r_squared, 3)`), leaving
+a wide 95% confidence band (`r round(max_trend_1972$ci_decade_low, 2)` to
+`r round(max_trend_1972$ci_decade_high, 2)` °C/decade).
+
+## Cutting Through the Noise: Anomalies and Warming Stripes
+
+Boiling a whole year down to one hot afternoon throws away 364 days of clues. A
+fairer test compares every day against what is normal for that month—turning
+raw temperatures into **anomalies** (degrees warmer or cooler than the
+1971–2026 monthly average):
+
+```{r anomaly-helper, eval=FALSE}
+#' Compute daily maximum temperature anomalies against monthly climatology
+#'
+#' @description Subtracts each calendar month's long-term mean maximum from
+#'   daily observations without mutating the input data frame.
+#' @param df Cleaned climate `data.frame` with `month` and `maximum` columns.
+#' @return A copy of `df` with an added numeric `anomaly` column (°C).
+compute_daily_anomalies <- function(df) {
+  monthly_clim <- aggregate(maximum ~ month, data = df, FUN = mean)
+  baseline <- monthly_clim[["maximum"]][
+    match(df[["month"]], monthly_clim[["month"]])
+  ]
+  out <- df
+  out[["anomaly"]] <- df[["maximum"]] - baseline
+  out
+}
+```
+
+```{r anomaly-trend-plot}
+# Sensitivity check restricted to complete calendar years (>= 350 valid days)
+complete_years <- days_per_year[days_per_year[["n_days"]] >= 350L, "year"]
+annual_anomaly_complete <- annual_anomaly[
+  annual_anomaly[["year"]] %in% complete_years,
+]
+anom_trend_complete <- fit_temp_trend(
+  annual_anomaly_complete,
+  "year",
+  "anomaly"
+)
+
+# Identify coolest and warmest complete years for prose callouts
+ordered_complete <- annual_anomaly_complete[
+  order(annual_anomaly_complete[["anomaly"]]),
+]
+coolest_years <- head(ordered_complete, 3)
+warmest_years <- tail(ordered_complete, 3)
+
+# Count post-2005 years above baseline for warming-stripes commentary
+post_2005 <- annual_anomaly[annual_anomaly[["year"]] > 2005L, ]
+n_post_2005 <- nrow(post_2005)
+n_post_2005_warm <- sum(post_2005[["anomaly"]] > 0)
+cool_post_2005 <- post_2005[post_2005[["anomaly"]] <= 0, "year"]
+
+# Layer zero baseline, cool/warm point markers, LOESS curve, and OLS trend
+ggplot(annual_anomaly, aes(x = year, y = anomaly)) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed",
+    color = climate_palette[["muted"]],
+    linewidth = 0.5
+  ) +
+  geom_point(
+    aes(fill = ifelse(anomaly >= 0, "Warmer", "Cooler")),
+    shape = 21,
+    color = climate_palette[["ink"]],
+    stroke = 0.25,
+    size = 2.5,
+    alpha = 0.9
+  ) +
+  geom_smooth(
+    aes(color = "LOESS Smooth"),
+    method = "loess",
+    formula = y ~ x,
+    se = FALSE,
+    linetype = "dashed",
+    linewidth = 0.8
+  ) +
+  geom_linear_trend() +
+  scale_fill_manual(
+    values = c(
+      "Cooler" = climate_palette[["primary"]],
+      "Warmer" = climate_palette[["warm"]]
+    )
+  ) +
+  scale_color_manual(
+    values = c(
+      "LOESS Smooth" = climate_palette[["ink"]],
+      "Linear Trend (95% CI)" = climate_palette[["warm"]]
+    )
+  ) +
+  labs(
+    title = "Annual Mean Maximum Temperature Anomaly: Moorabbin Airport",
+    subtitle = "Departure from 1971-2026 monthly mean baseline",
+    x = "Year",
+    y = temp_axis_label("Temperature Anomaly"),
+    caption = climate_caption
+  )
+```
+
+Once the seasonal swing is out of the way, the warming signal pops right out.
+Annual anomalies climb at `r round(anom_trend$decade_rate, 2)` °C per decade
+(*p* = `r signif(anom_trend$p_value, 3)`), with a much tighter 95% confidence
+interval (`r round(anom_trend$ci_decade_low, 2)` to
+`r round(anom_trend$ci_decade_high, 2)` °C/decade) and $R^2$ =
+`r round(anom_trend$r_squared, 3)`.
+
+Restricting the fit to complete years (`>= 350` observed days) still yields a
+clear `r round(anom_trend_complete$decade_rate, 2)` °C/decade (*p* =
+`r signif(anom_trend_complete$p_value, 3)`). Among complete years, the coolest
+were `r paste(coolest_years[["year"]], collapse = ", ")`, while the warmest
+landed in `r paste(rev(warmest_years[["year"]]), collapse = ", ")`.
+
+Put those same numbers into Ed Hawkins's [Show Your Stripes][show-your-stripes]
+warming stripes and the pattern jumps off the page: mostly cool blues before
+2000, giving way to mostly warm reds after 2005 (`r n_post_2005_warm` of
+`r n_post_2005` years above baseline, with
+`r paste(cool_post_2005, collapse = ", ")` slightly cooler).
+
+```{r warming-stripes, fig.height=2.8}
+# Render one vertical stripe per year centered at zero anomaly
+ggplot(annual_anomaly, aes(x = year, y = 1, fill = anomaly)) +
+  geom_tile(width = 1, height = 1) +
+  scale_temp_diverging(midpoint = 0, name = "Anomaly (°C)") +
+  scale_x_continuous(
+    breaks = seq(1975L, 2025L, by = 5L),
+    expand = c(0.01, 0)
+  ) +
+  scale_y_continuous(expand = c(0, 0)) +
+  labs(
+    title = "Cheltenham / Moorabbin Warming Stripes (1971-2026)",
+    subtitle = "Annual mean maximum temperature anomaly by year",
+    x = NULL,
+    y = NULL,
+    caption = climate_caption
+  ) +
+  theme(
+    axis.text.y = element_blank(),
+    axis.ticks.y = element_blank(),
+    # Clear major/minor grids explicitly to override theme_climate()
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    legend.position = "bottom",
+    legend.justification = "center",
+    legend.key.width = grid::unit(1.4, "cm"),
+    legend.title = element_text(
+      color = climate_palette[["ink"]],
+      size = rel(0.85)
+    )
+  )
+```
+
+## Which Seasons Are Warming Fastest?
+
+One last question: is the warming mostly a summer story, or are all four seasons
+creeping up? Grouping December with the following January and February keeps
+each summer intact, and keeping seasons with at least 75 readings weeds out
+patchy years.
+
+```{r seasonal-trends, fig.height=6}
+# Map months 1-12 to Southern Hemisphere meteorological seasons
+season_lookup <- c(
+  "Summer", "Summer", "Autumn", "Autumn", "Autumn",
+  "Winter", "Winter", "Winter", "Spring", "Spring", "Spring", "Summer"
+)
+
+# Shift December into year + 1L so each DJF summer stays contiguous
+seasonal_daily <- transform(
+  climate_data,
+  season = factor(
+    season_lookup[month],
+    levels = c("Summer", "Autumn", "Winter", "Spring")
+  ),
+  season_year = ifelse(month == 12L, year + 1L, year)
+)
+
+# Retain only seasons with at least 75 observed days to limit partial bias
+seas_merged <- aggregate_mean_count(
+  seasonal_daily,
+  maximum ~ season_year + season,
+  c("season_year", "season")
+)
+seasonal_complete <- seas_merged[seas_merged[["maximum_n"]] >= 75L, ]
+
+# Fit OLS trends functionally across seasons without explicit loops
+season_table <- lapply(
+  levels(seasonal_complete[["season"]]),
+  function(s) {
+    sub_df <- seasonal_complete[seasonal_complete[["season"]] == s, ]
+    fit <- fit_temp_trend(sub_df, "season_year", "maximum_mean")
+    data.frame(
+      Season = s,
+      Seasons = fit$n_years,
+      Trend = round(fit$decade_rate, 2),
+      CI = sprintf(
+        "%.2f to %.2f",
+        fit$ci_decade_low,
+        fit$ci_decade_high
+      ),
+      R2 = round(fit$r_squared, 3),
+      P = signif(fit$p_value, 3),
+      stringsAsFactors = FALSE
+    )
+  }
+) |>
+  do.call(what = rbind)
+
+kable(
+  season_table,
+  row.names = FALSE,
+  col.names = c(
+    "Season",
+    "Seasons (n)",
+    "Trend (°C/decade)",
+    "95% CI",
+    "R²",
+    "p-value"
+  )
+)
+
+# Facet by season with independent y-axes to show each seasonal range clearly
+ggplot(seasonal_complete, aes(x = season_year, y = maximum_mean)) +
+  geom_point(aes(color = "Seasonal Mean"), size = 1.8, alpha = 0.8) +
+  geom_linear_trend(linewidth = 1.0) +
+  scale_color_manual(
+    values = c(
+      "Seasonal Mean" = climate_palette[["primary"]],
+      "Linear Trend (95% CI)" = climate_palette[["warm"]]
+    )
+  ) +
+  facet_wrap(~season, scales = "free_y") +
+  labs(
+    title = "Seasonal Mean Maximum Temperature Trends: Moorabbin Airport",
+    subtitle = "Complete seasons (at least 75 observed days) with linear trend",
+    x = "Year",
+    y = temp_axis_label("Mean Max Temperature"),
+    caption = climate_caption
+  )
+```
+
+All four seasons show positive slopes. Spring climbs fastest at
+`r season_table$Trend[season_table$Season == "Spring"]` °C per decade (*p* =
+`r season_table$P[season_table$Season == "Spring"]`), while winter shows the
+steadiest signal ($R^2$ = `r season_table$R2[season_table$Season == "Winter"]`,
+*p* = `r season_table$P[season_table$Season == "Winter"]`)—both clearing
+multiple-testing correction cleanly, while summer (*p* =
+`r season_table$P[season_table$Season == "Summer"]`) and autumn (*p* =
+`r season_table$P[season_table$Season == "Autumn"]`) are noisier.
+
+## A Few Caveats—and What I Found
+
+Before reading too much into one suburban airport runway, a few caveats are
+worth keeping in mind:
+
+- **Raw station data:** These numbers come straight from raw observations, not
+  BOM's homogenised ACORN-SAT climate reference network (Moorabbin Airport is
+  outside ACORN-SAT).
+- **Instruments and surroundings:** BOM's general product notes
+  (`IDCJAC0010_086077_1800_Note.txt`) caution that short site moves and
+  transitions from manual observers to automatic weather stations (AWSs) can
+  shift long-term records; decades of urban growth around Moorabbin Airport may
+  also play a part.
+- **Patchy years:** Missing months in 1971 and 1992, scattered gaps in 1995
+  (`r n_miss_1995_may` missing days in May and `r n_miss_1995_mar` in March),
+  and partial 2026 affect raw annual summaries.
+- **Provisional flags:** `r format(n_qual_n, big.mark = ",")` readings
+  (`r pct_qual_n`%, spanning `r qual_n_min_yr`–`r qual_n_max_yr`) carry
+  `Quality = N`, meaning BOM quality control is not yet complete or the exact
+  observation date is uncertain.
+
+Even with those caveats—and across just `r lede$span_years` years—my October
+2021 question got a plain answer: about `r round(anom_trend$decade_rate, 1)` °C
+per decade at this station, upward in every season and clearest in winter and
+spring.
+
+[bom-station]:
+http://www.bom.gov.au/climate/averages/tables/cw_086077_Info.shtml
+[bom-cdo]:
+http://www.bom.gov.au/climate/data/
+[bom-archive]:
+http://www.bom.gov.au/jsp/ncc/cdio/weatherData/av?p_display_type=dailyZippedDataFile&p_stn_num=086077&p_c=-1481991648&p_nccObsCode=122&p_startYear=1971
+[linear-least-squares]:
+https://en.wikipedia.org/wiki/Linear_least_squares
+[show-your-stripes]:
+https://showyourstripes.info/

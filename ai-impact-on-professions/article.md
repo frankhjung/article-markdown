@@ -139,14 +139,15 @@ This is my own assessment, and it is contested.
 I see four traits shaping how quickly a profession moves through
 [the phases][phases]:
 
-1. **Verifiability:** easy mechanical checking speeds entry to
+1. **Can it be checked automatically?** Easy verification speeds up
    [substitution][phase-2].
-2. **Accountability and licensing:** where a human must sign, certify, or stand
-   liable, [resistance][phase-3] lasts longer.
-3. **Demand elasticity:** if cheaper output expands demand (software, imaging),
-   employment can hold. If demand is capped (a tax return), it shrinks.
-4. **Tacit, embodied, or relational content:** trades and care work stay
-   shielded longest.
+2. **Who carries the blame?** Where a human must sign off or face liability,
+   [resistance][phase-3] lasts longer.
+3. **Does lower cost grow the pie?** Cheaper software or scans can mean more
+   demand, not fewer jobs. Cheaper conveyancing does not make people buy more
+   houses.
+4. **Does it need hands or trust?** Physical craft and human care stay out of
+   reach longest.
 
 ## The Apprenticeship Bottleneck
 
@@ -162,8 +163,12 @@ and does the first review, who builds the judgement to become the senior expert
 in 2040?
 
 I suspect the professions that adapt best will redesign how newcomers learn
-alongside the machine. I ask myself the same question: what would a junior
-engineer learn from my day that an agent now does for them?
+alongside the machine. Having mentored and guided IT graduates, I watch the
+squeeze from both sides: most roles now ask for seniors, while outsourcing is
+already pushing juniors out.
+
+Which organisations will still employ them, and what can juniors learn from us
+seniors that AI will not replace?
 
 [riemann-lean]: https://leanprover-community.github.io/blog/posts/riemann-hypothesis/
 [tnw-riemann]: https://thenextweb.com/news/anthropic-alpoge-claude-riemann-hypothesis-proof-lean

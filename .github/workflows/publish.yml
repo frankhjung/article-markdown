@@ -112,6 +112,9 @@ jobs:
 
       - name: build html from rmd
         uses: docker://ghcr.io/frankhjung/gnur:4.5.2
+        env:
+          IMAGE_BASE_URL: >-
+            https://raw.githubusercontent.com/${{ github.repository }}/blog-assets/${{ inputs.article_name }}
         with:
           entrypoint: /usr/bin/make
           args: -B ${{ inputs.article_name }}
@@ -120,11 +123,18 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: article
-          path: ${{ inputs.article_name }}/public/article.html
+          path: |
+            ${{ inputs.article_name }}/public/article.html
+            ${{ inputs.article_name }}/public/images/*
 
   publish:
     name: publish ${{ inputs.article_name }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-blog-assets
+      cancel-in-progress: false
     needs:
       - build_md
       - build_rmd
@@ -139,7 +149,62 @@ jobs:
           name: article
 
       - name: verify artifact
-        run: ls -l article.html
+        run: |
+          ls -l article.html
+          if [[ -d images ]]; then ls -l images/; fi
+
+      - name: check external images
+        id: assets
+        shell: bash
+        run: |
+          if [[ -d images ]] && compgen -G "images/*" > /dev/null; then
+            echo "has_images=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_images=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: checkout blog-assets workspace
+        if: steps.assets.outputs.has_images == 'true'
+        uses: actions/checkout@v5
+        with:
+          path: assets-repo
+          fetch-depth: 1
+
+      - name: publish images to blog-assets
+        if: steps.assets.outputs.has_images == 'true'
+        env:
+          ARTICLE_NAME: ${{ inputs.article_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          article_dir="${ARTICLE_NAME}/images"
+          cd assets-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code --heads origin blog-assets >/dev/null 2>&1; then
+            git fetch --depth=1 origin blog-assets
+            git checkout -B blog-assets FETCH_HEAD
+          else
+            git checkout --orphan blog-assets
+            git rm -rf . >/dev/null 2>&1 || true
+            git clean -fd
+          fi
+
+          rm -rf "${article_dir}"
+          mkdir -p "${article_dir}"
+          cp -a ../images/. "${article_dir}/"
+
+          git add -A "${article_dir}"
+          if ! git diff --cached --quiet; then
+            git commit -m "assets: publish ${ARTICLE_NAME} images"
+            git push origin blog-assets
+          else
+            echo "No asset changes for ${ARTICLE_NAME}"
+          fi
+
+          cd ..
+          rm -rf assets-repo
 
       - name: publish to blog
         uses: docker://ghcr.io/frankhjung/blogger:1.4

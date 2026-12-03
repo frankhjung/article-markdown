@@ -1,4 +1,4 @@
-# Markdown Articles
+# REQ-001 Markdown Article Pipeline
 
 This `markdown` folder is the parent folder for all Markdown and R Markdown
 articles. Each article is in its own subfolder, and each subfolder contains an
@@ -103,12 +103,12 @@ The pipeline has four sequential jobs:
 
 To publish to Blogger, the following secrets need to be configured in GitHub:
 
-| Secret                  | Description                                    |
-| ----------------------- | ---------------------------------------------- |
-| `BLOGGER_BLOG_ID`       | Unique identifier for your destination blog    |
-| `BLOGGER_CLIENT_ID`     | Google OAuth Client ID from Cloud Console      |
-| `BLOGGER_CLIENT_SECRET` | Google OAuth Client Secret for authorisation   |
-| `BLOGGER_REFRESH_TOKEN` | Token for long-term, non-interactive API access|
+| Secret                  | Description                                     |
+| ----------------------- | ----------------------------------------------- |
+| `BLOGGER_BLOG_ID`       | Unique identifier for your destination blog     |
+| `BLOGGER_CLIENT_ID`     | Google OAuth Client ID from Cloud Console       |
+| `BLOGGER_CLIENT_SECRET` | Google OAuth Client Secret for authorisation    |
+| `BLOGGER_REFRESH_TOKEN` | Token for long-term, non-interactive API access |
 
 ## Docker Images
 

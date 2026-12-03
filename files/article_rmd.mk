@@ -8,6 +8,7 @@ HTML_OUT       := public/article.html
 PDF_OUT        := public/$(PROJECT).pdf
 MMD_SRCS       := $(wildcard files/*.mmd)
 PNG_OUTS       := $(patsubst files/%.mmd,images/%.png,$(MMD_SRCS))
+IMAGES         := $(wildcard images/*)
 
 .PHONY: default article.html pdf mermaid clean
 
@@ -17,7 +18,7 @@ PNG_OUTS       := $(patsubst files/%.mmd,images/%.png,$(MMD_SRCS))
 
 default: article.html
 
-article.html: article.Rmd make.R files/article.css
+article.html: article.Rmd make.R files/article.css $(IMAGES)
 	@mkdir -p public
 	@R --quiet --slave --vanilla --file=make.R --args article.Rmd $(HTML_OUT)
 

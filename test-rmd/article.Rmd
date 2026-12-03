@@ -6,7 +6,11 @@ labels: "[test]"
 ---
 
 ```{r setup, include=FALSE, echo=FALSE, message=FALSE, warning=FALSE}
-knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set(
+  echo = TRUE,
+  dev = "png",
+  dpi = 150
+)
 require(ggplot2)
 ```
 

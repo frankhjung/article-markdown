@@ -17,9 +17,11 @@ jobs with conditional branches:
    presence of `article.md` or `article.Rmd`.
 3. **Build MD**: Runs when `type=md`, compiles Markdown to HTML with Pandoc, and
    uploads the artefact.
-4. **Build RMD**: Runs when `type=rmd`, compiles R Markdown to HTML, and uploads
-   the artefact.
-5. **Publish**: Downloads the HTML artefact and publishes it to Blogger using
+4. **Build RMD**: Runs when `type=rmd`, compiles R Markdown to HTML with
+   inline CSS and external `public/images/` files (rewritten to
+   `IMAGE_BASE_URL` in CI), and uploads the artefacts.
+5. **Publish**: Downloads the artefacts, pushes any `images/*` assets to the
+   orphan `blog-assets` branch, and publishes `article.html` to Blogger using
    the Google Blogger API.
 
 ```mermaid
@@ -65,7 +67,7 @@ graph LR
       %% Job: Build RMD
       subgraph BuildRMDJob ["Job: Build RMD"]
         direction LR
-        StepGNUR["Step: Build (GNUR)"] --> StepUploadRMD[/"Step: Upload Artefact"/]
+        StepGNUR["Step: Build (GNUR + IMAGE_BASE_URL)"] --> StepUploadRMD[/"Step: Upload HTML & Images"/]
       end
 
       TypeMD ==>|type=md| BuildMDJob
@@ -74,11 +76,12 @@ graph LR
     %% Job: Publish
     subgraph PublishJob ["Job: Publish"]
         direction LR
-        StepDownload[/"Step: Download Artefact"/]
+        StepDownload[/"Step: Download Artefacts"/]
         StepVerify["Step: Verify Artefact"]
+        StepAssets["Step: Push blog-assets (if images)"]
         StepBlogger["Step: Publish to Blogger"]
 
-        StepDownload --> StepVerify --> StepBlogger
+        StepDownload --> StepVerify --> StepAssets --> StepBlogger
     end
 
     %% End State
@@ -166,7 +169,14 @@ make
 
 This generates:
 
-- `public/article.html` — standalone HTML article
+- `public/article.html` — standalone HTML article (for R Markdown builds, CSS is
+  inlined while charts and static images are written to `public/images/`)
+- `public/images/` — generated `knitr` PNG plots and staged `images/*` assets
+  for R Markdown HTML builds
+
+Set `IMAGE_BASE_URL` before running `make` to rewrite R Markdown `<img src>`
+paths to a hosted prefix (`${IMAGE_BASE_URL}/images/<file>`) instead of
+relative `images/<file>`.
 
 To also build a PDF version:
 
@@ -245,6 +255,20 @@ provided.
    - **Comma-separated list of labels**: Labels for the post
    - **Workflow input names:** `article_name`, `article_title`, `article_labels`
 4. Click **Run workflow**
+
+### External R Markdown Images (`blog-assets`)
+
+Blogger enforces a practical ~1 MB HTML post limit, so R Markdown builds keep
+images external instead of base64-encoding them inside `article.html`:
+
+- `build_rmd` sets `IMAGE_BASE_URL` to
+  `https://raw.githubusercontent.com/<owner>/<repo>/blog-assets/<article>` and
+  archives `public/article.html` plus `public/images/*`.
+- `publish` serialises pushes under the `publish-blog-assets` concurrency group,
+  replaces `<article>/images/` on the orphan `blog-assets` branch, and pushes
+  before invoking `ghcr.io/frankhjung/blogger:1.4`.
+- Local builds without `IMAGE_BASE_URL` use relative `src="images/<file>"`
+  paths so `public/article.html` opens offline from `public/images/`.
 
 ### Required Secrets
 

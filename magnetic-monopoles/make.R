@@ -16,6 +16,25 @@ ensure_output_dir <- function(path) {
   }
 }
 
+# Work around rmarkdown emitting deprecated --mathjax on Pandoc >= 3.11.
+mathjax_config <- function() {
+  if (pandoc_available("3.11")) {
+    mathjax_url <- paste0(
+      "https://mathjax.rstudio.com/latest/MathJax.js",
+      "?config=TeX-AMS-MML_HTMLorMML"
+    )
+    list(
+      mathjax = NULL,
+      pandoc_args = c(
+        "--math-method=mathjax",
+        pandoc_variable_arg("mathjax-url", mathjax_url)
+      )
+    )
+  } else {
+    list(mathjax = "default", pandoc_args = NULL)
+  }
+}
+
 # require parameters: source file and output file
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 2) {
@@ -27,12 +46,15 @@ output_file <- args[2]
 ensure_output_dir(output_file)
 
 if (endsWith(output_file, ".html")) {
+  mj <- mathjax_config()
   render(source_file,
     html_document(
       css = "files/article.css",
       theme = NULL,
       highlight = NULL,
-      self_contained = TRUE
+      self_contained = TRUE,
+      mathjax = mj$mathjax,
+      pandoc_args = mj$pandoc_args
     ),
     output_file = output_file
   )
