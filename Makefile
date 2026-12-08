@@ -7,7 +7,7 @@ ARTICLES := $(patsubst %/Makefile,%,$(wildcard */Makefile))
 ARTICLE_TARGET := $(or $(output),default)
 SHELL    := /bin/bash
 
-.PHONY: help archive clean image-annotate image-resize new-article update-links $(ARTICLES) $(ARTICLES:%=%-clean)
+.PHONY: help archive clean image-annotate image-resize list-articles new-article update-links $(ARTICLES) $(ARTICLES:%=%-clean)
 
 help: ## Show this help message
 	@echo Markdown Articles Pipeline
@@ -118,6 +118,8 @@ $(ARTICLES:%=%-clean): ## Clean a specific article
 	$(MAKE) -C $(@:%-clean=%) clean
 
 list-articles: ## List all articles
-	@find * -type f -name 'article.*md' -printf '%TY-%Tm-%Td %TH:%TM %h\n' | grep -Ev 'files|test' | sort -r
+	@find * -type f -name 'article.*md' -printf '%TY-%Tm-%Td %TH:%TM %h %f\n' \
+		| sort -r \
+		| awk '$$3 !~ /files|test/ {sub(/^article\./, "", $$4); printf "%s %s %-3s %s\n", $$1, $$2, $$4, $$3}'
 
 clean: $(ARTICLES:%=%-clean) ## Clean all articles
