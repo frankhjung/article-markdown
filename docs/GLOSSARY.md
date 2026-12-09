@@ -1,0 +1,81 @@
+# Glossary
+
+## Archive
+
+A read-only historical snapshot of a completed Article recorded via Git tags
+before removing the Article's source directory from the main branch. Archiving
+permanently reserves the Article's folder name and preserves both the Article
+source and any externally hosted images so Live Posts continue to render without
+broken media.
+
+## Article
+
+A self-contained source folder in the repository, uniquely named by its folder
+slug across active and archived history, containing a single Markdown or R
+Markdown manuscript, build rules, local images, and optional supporting data.
+Not the same as a Post, which is the remote entry hosted on Blogger.
+
+## Asset Branch
+
+The dedicated orphan Git branch (`blog-assets`) that stores and serves external
+image files over public HTTPS for R Markdown Posts. Unlike the main branch, the
+Asset Branch retains an Article's images permanently even after the Article is
+archived.
+
+## Compiled Article
+
+The standalone HTML document generated locally or in continuous integration from
+an Article's source manuscript, styled for offline browser preview. Not the same
+as a Post Payload, which strips local page styling and title headers before
+upload to Blogger.
+
+_Avoid_: post HTML, payload
+
+## Draft Post
+
+A Post stored privately on Blogger (`DRAFT` status) for author review and manual
+publication. Automated publishing creates or updates only Draft Posts and never
+transitions a Post to Live Post or Scheduled Post status.
+
+## Labels
+
+The classification categories attached to a Post on Blogger. By default, Labels
+are derived verbatim from an Article's front-matter Tags, unless explicitly
+overridden when triggering a publish run.
+
+## Live Post
+
+A Post publicly visible to readers on Blogger (`LIVE` status). Automated
+publishing treats any existing Live Post with the same title as immutable and
+aborts rather than overwriting it.
+
+_Avoid_: published post
+
+## Post
+
+A blog entry resource hosted on Google Blogger, identified in the publishing
+workflow by its exact case-sensitive title and lifecycle status (`DRAFT`,
+`LIVE`, or `SCHEDULED`).
+
+## Post Payload
+
+The extracted HTML fragment transmitted to Blogger as a Post body, consisting of
+the Compiled Article's inner body content (without duplicate title, author, or
+date headers, and without embedded theme stylesheets) plus any required external
+HTTPS script elements.
+
+_Avoid_: article HTML
+
+## Scheduled Post
+
+A Post queued on Blogger (`SCHEDULED` status) for automatic publication at a
+future timestamp. Automated publishing treats any Scheduled Post with the same
+title as immutable and aborts rather than overwriting it.
+
+## Tags
+
+The list of topical keywords declared in an Article's YAML front matter
+(`tags:`). Tags serve as the canonical source metadata in the repository from
+which Blogger Labels are populated.
+
+_Avoid_: front-matter labels

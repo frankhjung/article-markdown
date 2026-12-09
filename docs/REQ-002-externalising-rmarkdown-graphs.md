@@ -29,7 +29,15 @@ inlined inside `<style>` tags, and updates
 [publish.yml](../.github/workflows/publish.yml) to publish those separate image
 files to a persistent HTTPS URL before posting `article.html` to Blogspot.
 
-## Decisions & Non-Goals
+> **Note:** [REQ-003](REQ-003-replace-publishing-via-docker.md) supersedes the
+> `ghcr.io/frankhjung/blogger:1.4` container step and `publish` job ordering in
+> this document with native draft-only Blogger publishing
+> (`scripts/publish-blogger.sh`), adding archived-slug and `--preflight` checks
+> before mutating `blog-assets` and normalising `.Rmd` `<header>` delimiters in
+> [make.R](../files/make.R). See [GLOSSARY.md](GLOSSARY.md) for canonical domain
+> terminology.
+
+## Decisions and Non-Goals
 
 ### Settled Architectural Decisions
 
@@ -48,16 +56,18 @@ files to a persistent HTTPS URL before posting `article.html` to Blogspot.
    [test-rmd/article.Rmd](../test-rmd/article.Rmd),
    [publish.yml](../.github/workflows/publish.yml), and
    [README.md](../README.md)).
-3. **Asset lifecycle & concurrency:** Each `publish` run replaces
+3. **Asset lifecycle and concurrency:** Each `publish` run replaces
    `<article>/images/` cleanly on `blog-assets` (`rm -rf` that article's
    `images/` folder before copying new files, preserving other articles'
    assets), runs under a `concurrency` group (`publish-blog-assets`,
    `cancel-in-progress: false`) to prevent `git push` races, and pushes assets
-   **before** calling `blogger:1.4` so OAuth retries are idempotent.
+   **before** calling the Blogger publisher so OAuth retries are idempotent
+   (superseded in [REQ-003](REQ-003-replace-publishing-via-docker.md) by
+   archived-slug and `--preflight` gates prior to pushing `blog-assets`).
 4. **Fail-fast build invariants:** [make.R](../files/make.R) must abort
    (`stop()`) on any filename collision between `images/` and generated plots,
-   any `<img src="...">` retaining a leading `/` or `article_files/`, or any
-   referenced image missing from `public/images/`.
+   any `<img src="...">` retaining a leading `/`, `<output>_files/`, or
+   `article_files/`, or any referenced image missing from `public/images/`.
 5. **Selective template propagation:** Hard-link updated
    [make.R](../files/make.R) and [article_rmd.mk](../files/article_rmd.mk)
    into `cheltenham-climate/` and `test-rmd/` only.
@@ -103,18 +113,16 @@ flowchart LR
     Rmd["article.Rmd + images/*"] --> MakeR["make.R (gnur:4.5.2)"]
     MakeR --> HTML["public/article.html (~30 KB, inline CSS)"]
     MakeR --> Imgs["public/images/*.png + banner.jpg"]
-    HTML --> Artifact["GitHub Actions Artifact"]
+    HTML --> Artifact["GitHub Actions Artefact"]
     Imgs --> Artifact
     Artifact --> PushAssets["Push images to blog-assets branch"]
-    PushAssets --> Blogger["blogger:1.4 -> frankhjung.blogspot.com"]
+    PushAssets --> Blogger["Blogger publisher -> frankhjung.blogspot.com"]
 ```
-
----
 
 ### Shared R Markdown Build Templates
 
 Empirical testing of `rmarkdown::html_document(self_contained = FALSE)` with
-`output_file = "public/article.html"` revealed three behaviours that
+`output_file = "public/article.html"` revealed four behaviours that
 [make.R](../files/make.R) must normalise:
 
 1. `rmarkdown` converts relative Markdown image paths (`images/banner.jpg`) into
@@ -122,18 +130,29 @@ Empirical testing of `rmarkdown::html_document(self_contained = FALSE)` with
    (`/github/workspace/<article>/images/banner.jpg`) when `output_dir` differs
    from the source directory.
 2. `knitr` writes chunk plots to
-   `public/article_files/figure-html/<chunk>-1.png`.
+   `public/<output>_files/figure-html/<chunk>-1.png`.
 3. Pandoc emits `<link rel="stylesheet" href="files/article.css" />` instead of
-   embedding `<style>...</style>`.
+   embedding `<style>...</style>` unless `css = NULL` and an `in_header`
+   `<style>` fragment are supplied.
+4. On Pandoc >= 3.11, `rmarkdown`'s default MathJax flag emits deprecated
+   `--mathjax` warnings unless `--math-method=mathjax` and `mathjax-url` are
+   configured explicitly via `pandoc_args`.
 
 #### [make.R](../files/make.R)
 
-- Render HTML with `self_contained = FALSE`, `css = NULL`, and an `in_header`
-  temporary file wrapping `files/article.css` in `<style>...</style>` so
-  styling stays self-contained inside the ~30 KB HTML file.
-- Verify no filename collisions between `images/` and
-  `public/article_files/figure-html/`, copy both into `public/images/`, and
-  remove `public/article_files/`.
+- Structure HTML rendering into modular helper functions (`ensure_output_dir`,
+  `mathjax_config`, `create_css_header`, `regular_files`, `stage_images`,
+  `image_url_prefix`, `rewrite_image_sources`, `validate_image_sources`, and
+  `render_html`).
+- Render HTML with `self_contained = FALSE`, `css = NULL`, `theme = NULL`,
+  `highlight = NULL`, `mathjax_config()`, and an `in_header` temporary file
+  wrapping `files/article.css` in `<style>...</style>` so offline styling stays
+  self-contained inside the ~30 KB HTML file.
+- Compute `files_dir_name` dynamically from `output_file`
+  (`<basename>_files`), verify no filename collisions between regular files in
+  `images/` and `<out_dir>/<files_dir_name>/figure-html/`, recreate
+  `public/images/` cleanly, copy both sets into `public/images/`, and remove
+  `<out_dir>/<files_dir_name>/`.
 - Rewrite `<img src="...">` attributes in `public/article.html`:
   - **Local builds (`IMAGE_BASE_URL` unset):** Rewrite to relative
     `src="images/<filename>"`, so opening `public/article.html` locally in a
@@ -142,116 +161,69 @@ Empirical testing of `rmarkdown::html_document(self_contained = FALSE)` with
     `src="${IMAGE_BASE_URL}/images/<filename>"` so Blogger loads every image
     over HTTPS.
 - Enforce fail-fast invariants after rewriting: abort if any `<img src="...">`
-  starts with `/` or contains `article_files/`, or if any referenced staged
-  image filename is absent from `public/images/`.
+  starts with `/` or contains `<files_dir_name>/` or `article_files/`, or if any
+  referenced staged image filename is absent from `public/images/`.
+- See [REQ-003](REQ-003-replace-publishing-via-docker.md) for the additional
+  post-processing step that strips the dangling `header-attrs.js` `<script>` tag
+  and wraps `rmarkdown`'s bare title, subtitle, author, and date headings in
+  `<header id="title-block-header">...</header>`.
 
 ```r
-if (endsWith(output_file, ".html")) {
+mathjax_config <- function() {
+  if (pandoc_available("3.11")) {
+    mathjax_url <- paste0(
+      "https://mathjax.rstudio.com/latest/MathJax.js",
+      "?config=TeX-AMS-MML_HTMLorMML"
+    )
+    list(
+      mathjax = NULL,
+      pandoc_args = c(
+        "--math-method=mathjax",
+        pandoc_variable_arg("mathjax-url", mathjax_url)
+      )
+    )
+  } else {
+    list(mathjax = "default", pandoc_args = NULL)
+  }
+}
+
+render_html <- function(source_file, output_file) {
   out_dir <- dirname(output_file)
-  img_out_dir <- file.path(out_dir, "images")
-  dir.create(img_out_dir, recursive = TRUE, showWarnings = FALSE)
-
-  # Inline files/article.css while keeping images external
-  css_header <- tempfile(fileext = ".html")
-  on.exit(unlink(css_header), add = TRUE)
-  writeLines(
-    c("<style type=\"text/css\">", readLines("files/article.css"), "</style>"),
-    css_header
+  files_dir_name <- paste0(
+    tools::file_path_sans_ext(basename(output_file)),
+    "_files"
   )
+  css_header <- create_css_header("files/article.css")
+  on.exit(unlink(css_header), add = TRUE)
 
+  mj <- mathjax_config()
   render(
     source_file,
     html_document(
+      css = NULL,
       theme = NULL,
       highlight = NULL,
       self_contained = FALSE,
-      includes = includes(in_header = css_header)
+      includes = includes(in_header = css_header),
+      mathjax = mj$mathjax,
+      pandoc_args = mj$pandoc_args
     ),
     output_file = output_file
   )
 
-  # Stage static images/* and generated figure-html/* into public/images/
-  fig_dir <- file.path(out_dir, "article_files", "figure-html")
-  static_names <- if (dir.exists("images")) list.files("images") else character(0)
-  plot_names <- if (dir.exists(fig_dir)) list.files(fig_dir) else character(0)
-  collisions <- intersect(static_names, plot_names)
-  if (length(collisions) > 0) {
-    stop(
-      "Image filename collision between images/ and generated plots: ",
-      paste(collisions, collapse = ", "),
-      call. = FALSE
-    )
-  }
-
-  if (length(static_names) > 0) {
-    file.copy(list.files("images", full.names = TRUE), img_out_dir, overwrite = TRUE)
-  }
-  if (length(plot_names) > 0) {
-    file.copy(list.files(fig_dir, full.names = TRUE), img_out_dir, overwrite = TRUE)
-  }
-  unlink(file.path(out_dir, "article_files"), recursive = TRUE)
-
-  # Normalise <img src="..."> to images/<file> or IMAGE_BASE_URL/images/<file>
-  base_url <- sub("/+$", "", Sys.getenv("IMAGE_BASE_URL", unset = ""))
-  img_prefix <- if (nzchar(base_url)) {
-    paste0(base_url, "/images/")
-  } else {
-    "images/"
-  }
-
+  img_out_dir <- stage_images(out_dir, files_dir_name)
+  img_prefix <- image_url_prefix()
   html_lines <- readLines(output_file, warn = FALSE)
-  html_lines <- gsub(
-    'src="([^"]*/)?images/([^"/]+)"',
-    paste0('src="', img_prefix, '\\2"'),
-    html_lines
-  )
-  html_lines <- gsub(
-    'src="article_files/figure-html/([^"/]+)"',
-    paste0('src="', img_prefix, '\\1"'),
-    html_lines
-  )
-
-  # Fail fast on unrewritten image paths or missing staged files
-  html_text <- paste(html_lines, collapse = "\n")
-  img_tags <- regmatches(
-    html_text,
-    gregexpr('<img\\b[^>]*\\bsrc="[^"]+"', html_text, perl = TRUE)
-  )[[1]]
-  img_srcs <- sub('.*\\bsrc="([^"]+)"$', "\\1", img_tags)
-
-  bad_srcs <- img_srcs[
-    startsWith(img_srcs, "/") | grepl("article_files/", img_srcs, fixed = TRUE)
-  ]
-  if (length(bad_srcs) > 0) {
-    stop(
-      "Unrewritten local or absolute <img> src path(s): ",
-      paste(bad_srcs, collapse = ", "),
-      call. = FALSE
-    )
-  }
-
-  managed_srcs <- img_srcs[startsWith(img_srcs, img_prefix)]
-  referenced_files <- substr(
-    managed_srcs,
-    nchar(img_prefix) + 1L,
-    nchar(managed_srcs)
-  )
-  missing_files <- setdiff(referenced_files, list.files(img_out_dir))
-  if (length(missing_files) > 0) {
-    stop(
-      "Referenced image(s) missing from ", img_out_dir, ": ",
-      paste(missing_files, collapse = ", "),
-      call. = FALSE
-    )
-  }
-
+  html_lines <- rewrite_image_sources(html_lines, img_prefix, files_dir_name)
+  validate_image_sources(html_lines, img_prefix, img_out_dir, files_dir_name)
   writeLines(html_lines, output_file)
 }
 ```
 
 #### R Markdown Source Files
 
-For [files/article.Rmd](../files/article.Rmd) and
+For [files/article.Rmd](../files/article.Rmd),
+[test-rmd/article.Rmd](../test-rmd/article.Rmd), and
 [cheltenham-climate/article.Rmd](../cheltenham-climate/article.Rmd):
 
 - Explicitly set `dev = "png"` and `dpi = 150` in `knitr::opts_chunk$set(...)`
@@ -260,12 +232,12 @@ For [files/article.Rmd](../files/article.Rmd) and
 - Hard-link updated [make.R](../files/make.R) and
   [article_rmd.mk](../files/article_rmd.mk) into `cheltenham-climate/` and
   `test-rmd/` only (do not run `make update-links` across older `.Rmd` folders).
+  ([REQ-003](REQ-003-replace-publishing-via-docker.md) normalises front-matter
+  `tags` sequences in `files/article.Rmd` and `test-rmd/article.Rmd`.)
 
----
+### Root and Article Makefiles
 
-### Root & Article Makefiles
-
-#### [article_rmd.mk](../files/article_rmd.mk) & [Makefile](../Makefile)
+#### [article_rmd.mk](../files/article_rmd.mk) and [Makefile](../Makefile)
 
 - Keep `make <article>` and `make -C <article>` target interfaces unchanged per
   `makefile-programmer` standards (`public/article.html` remains the target,
@@ -274,8 +246,6 @@ For [files/article.Rmd](../files/article.Rmd) and
 - Add `IMAGES := $(wildcard images/*)` as a prerequisite of `article.html` in
   `files/article_rmd.mk` so updated banners re-stage into `public/images/`
   automatically.
-
----
 
 ### GitHub Actions Publishing Workflow
 
@@ -320,8 +290,9 @@ For [files/article.Rmd](../files/article.Rmd) and
      commit if changed, and push to `origin blog-assets` **before** running
      `ghcr.io/frankhjung/blogger:1.4`.
    - Keep the `blogger:1.4` step unchanged (`--source-file "article.html"`).
-
----
+     *(Note: [REQ-003](REQ-003-replace-publishing-via-docker.md) subsequently
+     replaces `blogger:1.4` with `scripts/publish-blogger.sh` and gates
+     `blog-assets` pushes behind archived-slug and `--preflight` checks.)*
 
 ### Documentation
 
