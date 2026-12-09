@@ -10,7 +10,7 @@ tags: [climate, melbourne, cheltenham, r, data-analysis]
 ```{r setup, include=FALSE, echo=FALSE, message=FALSE, warning=FALSE}
 # Global knitr chunk defaults and required packages
 knitr::opts_chunk$set(
-  echo = TRUE,
+  echo = FALSE,
   message = FALSE,
   warning = FALSE,
   dev = "png",
@@ -275,6 +275,8 @@ I first started this project in October 2021 out of simple curiosity: could a
 warming trend show up over a relatively short local record? Fair warning: I am a
 curious local with R, not a climatologist, so the method and its caveats are
 laid out openly below.
+
+The code and data set is available from [frankhjung/article-markdown/cheltenham-climate][github].
 
 ## Where the Numbers Come From
 
@@ -923,6 +925,7 @@ Even with those caveats—and across just `r lede$span_years` years—my October
 per decade at this station, upward in every season and clearest in winter and
 spring.
 
+[github]: https://github.com/frankhjung/article-markdown/tree/81b0a0ab4c2f825e2916c92bf11c4539d37895a9/cheltenham-climate
 [bom-station]:
 http://www.bom.gov.au/climate/averages/tables/cw_086077_Info.shtml
 [bom-cdo]:

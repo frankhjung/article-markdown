@@ -52,26 +52,26 @@ graph LR
         DetectLogic -- "Not Found" --> DetectFail["Exit 1 (Fail)"]
     end
 
-   %% Conditional Logic between Jobs
+    %% Conditional Logic between Jobs
     OutputSkip -.-> EndSkip([End: Skipped])
     ExitFail --> EndFail([End: Failed])
     OutputBuild ==>|build=true| DetectJob
     DetectFail --> EndFail
 
-      %% Job: Build MD
-      subgraph BuildMDJob ["Job: Build MD"]
+    %% Job: Build MD
+    subgraph BuildMDJob ["Job: Build MD"]
         direction LR
         StepPandoc["Step: Build (Pandoc)"] --> StepUploadMD[/"Step: Upload Artefact"/]
-      end
+    end
 
-      %% Job: Build RMD
-      subgraph BuildRMDJob ["Job: Build RMD"]
+    %% Job: Build RMD
+    subgraph BuildRMDJob ["Job: Build RMD"]
         direction LR
         StepGNUR["Step: Build (GNUR + IMAGE_BASE_URL)"] --> StepUploadRMD[/"Step: Upload HTML & Images"/]
-      end
+    end
 
-      TypeMD ==>|type=md| BuildMDJob
-      TypeRMD ==>|type=rmd| BuildRMDJob
+    TypeMD ==>|type=md| BuildMDJob
+    TypeRMD ==>|type=rmd| BuildRMDJob
 
     %% Job: Publish
     subgraph PublishJob ["Job: Publish"]
@@ -274,12 +274,12 @@ images external instead of base64-encoding them inside `article.html`:
 
 Configure these in **Settings** → **Secrets and variables** → **Actions**:
 
-| Secret                  | Description                                   |
-| ----------------------- | --------------------------------------------- |
-| `BLOGGER_BLOG_ID`       | Your Blogger blog identifier                  |
-| `BLOGGER_CLIENT_ID`     | Google OAuth Client ID from Cloud Console     |
-| `BLOGGER_CLIENT_SECRET` | Google OAuth Client Secret                    |
-| `BLOGGER_REFRESH_TOKEN` | Long-term token for non-interactive API access|
+| Secret                  | Description                                    |
+| ----------------------- | ---------------------------------------------- |
+| `BLOGGER_BLOG_ID`       | Your Blogger blog identifier                   |
+| `BLOGGER_CLIENT_ID`     | Google OAuth Client ID from Cloud Console      |
+| `BLOGGER_CLIENT_SECRET` | Google OAuth Client Secret                     |
+| `BLOGGER_REFRESH_TOKEN` | Long-term token for non-interactive API access |
 
 See
 [Blogger API documentation](https://developers.google.com/blogger/docs/3.0/using)
@@ -411,4 +411,3 @@ To restore for read-only inspection later:
 git checkout archive/article-2026
 # You're in detached HEAD — browse freely, can't commit back
 ```
-
