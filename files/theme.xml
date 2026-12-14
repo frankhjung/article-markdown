@@ -2534,6 +2534,118 @@ body.collapsed-header.item-view .centered-top-container .blog-name{
 margin-left:40px
 }
 }
+/* Custom article table and code styles (from article.css) */
+.post-body div.sourceCode {
+  margin: 1em 0;
+}
+.post-body pre {
+  border-radius: 6px;
+  padding: 0.85em 1em;
+  margin: 1em 0;
+  overflow-x: auto;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, Monaco,
+    "Courier New", monospace;
+  font-size: 0.825em;
+  line-height: 1.45;
+  color: #24292e;
+  background: #f6f8fa;
+  border: 1px solid #d8dee4;
+  border-left: 3px solid #1771ad;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.post-body div.sourceCode pre {
+  margin: 0;
+}
+.post-body code {
+  padding: 0.15em 0.4em;
+  border-radius: 3px;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, Monaco,
+    "Courier New", monospace;
+  font-size: 0.85em;
+  color: #24292e;
+  background: #f3f6f9;
+  border: 1px solid #e1e4e8;
+}
+.post-body pre code {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  white-space: pre;
+}
+.post-body code.sourceCode > span {
+  color: inherit;
+  text-decoration: inherit;
+}
+/* Pandoc syntax highlighting (GitHub-inspired light palette) */
+.post-body code span.al { color: #cf222e; font-weight: bold; }
+.post-body code span.an { color: #57606a; font-weight: bold; font-style: italic; }
+.post-body code span.at { color: #0550ae; }
+.post-body code span.bn { color: #0550ae; }
+.post-body code span.bu { color: #0550ae; }
+.post-body code span.cf { color: #cf222e; font-weight: bold; }
+.post-body code span.ch { color: #0a3069; }
+.post-body code span.cn { color: #0550ae; }
+.post-body code span.co { color: #6e7781; font-style: italic; }
+.post-body code span.cv { color: #6e7781; font-weight: bold; font-style: italic; }
+.post-body code span.do { color: #6e7781; font-style: italic; }
+.post-body code span.dt { color: #953800; }
+.post-body code span.dv { color: #0550ae; }
+.post-body code span.er { color: #cf222e; font-weight: bold; }
+.post-body code span.ex { color: #8250df; }
+.post-body code span.fl { color: #0550ae; }
+.post-body code span.fu { color: #8250df; }
+.post-body code span.im { color: #cf222e; font-weight: bold; }
+.post-body code span.in { color: #57606a; font-weight: bold; font-style: italic; }
+.post-body code span.kw { color: #cf222e; font-weight: bold; }
+.post-body code span.op { color: #57606a; }
+.post-body code span.ot { color: #116329; }
+.post-body code span.pp { color: #953800; }
+.post-body code span.sc { color: #0a3069; }
+.post-body code span.ss { color: #0a3069; }
+.post-body code span.st { color: #0a3069; }
+.post-body code span.va { color: #953800; }
+.post-body code span.vs { color: #0a3069; }
+.post-body code span.wa { color: #9a6700; font-weight: bold; font-style: italic; }
+.post-body table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1em 0;
+}
+.post-body th,
+.post-body td {
+  border: 1px solid #dcdcdc;
+  padding: 1% 1.5%;
+  text-align: left;
+}
+.post-body th {
+  background-color: #1771ad;
+  color: #fff;
+  font-weight: bold;
+}
+@media print {
+  .post-body pre,
+  .post-body code {
+    color: #000;
+    border: none;
+    background: transparent;
+  }
+  .post-body code span {
+    color: #000 !important;
+  }
+  .post-body table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .post-body th,
+  .post-body td {
+    border: 1px solid #000;
+    padding: 4px 6px;
+  }
+}
 ]]></b:skin>
 
     <b:template-skin>
@@ -2833,9 +2945,6 @@ margin-left:40px
 
     <b:include cond='not data:view.isPreview' data='{                         image: data:skin.vars.body_background.image,                         selector: &quot;.bg-photo&quot;,                         imageSizes: [480, 640, 800, 1200, 1600]                      }' name='responsiveImageStyle'/>
 
-    <b:if cond='(data:widgets.AdSense.first or data:blog.adsenseClientId) and not data:blog.adsenseAutoAds'>
-      <script async='async' src='//pagead2.googlesyndication.com/pagead/js/adsbygoogle.js'/>
-    </b:if>
     <b:include data='blog' name='google-analytics'/>
 
     <script async='async' src='https://www.gstatic.com/external_hosted/clipboardjs/clipboard.min.js'/>
@@ -3036,50 +3145,6 @@ margin-left:40px
               </div>
             </header>
             <div>
-              <b:section ads='true' class='vertical-ad-container' id='ads' name='Ads' showaddelement='false'>
-                <b:widget id='AdSense1' locked='true' title='' type='AdSense' visible='false'>
-                  <b:widget-settings>
-                    <b:widget-setting name='style.layout'>1x1</b:widget-setting>
-                    <b:widget-setting name='style.unittype'>TextAndImage</b:widget-setting>
-                  </b:widget-settings>
-                  <b:includable id='main'>
-  <div class='widget-content'>
-    <b:if cond='data:adCode'>
-      <data:adCode/>
-    <b:else/>
-      <b:include name='defaultAdUnit'/>
-    </b:if>
-  </div>
-</b:includable>
-                  <b:includable id='defaultAdUnit'>
-          <b:comment>Clear out style (needs to be a non-empty string)</b:comment>
-          <b:with value='&quot;/* Done in css. */&quot;' var='style'>
-            <b:include name='super.defaultAdUnit'/>
-          </b:with>
-        </b:includable>
-                </b:widget>
-                <b:widget id='AdSense2' locked='true' title='' type='AdSense' visible='false'>
-                  <b:widget-settings>
-                    <b:widget-setting name='style.layout'>1x1</b:widget-setting>
-                    <b:widget-setting name='style.unittype'>TextAndImage</b:widget-setting>
-                  </b:widget-settings>
-                  <b:includable id='main'>
-  <div class='widget-content'>
-    <b:if cond='data:adCode'>
-      <data:adCode/>
-    <b:else/>
-      <b:include name='defaultAdUnit'/>
-    </b:if>
-  </div>
-</b:includable>
-                  <b:includable id='defaultAdUnit'>
-          <b:comment>Clear out style (needs to be a non-empty string)</b:comment>
-          <b:with value='&quot;/* Done in css. */&quot;' var='style'>
-            <b:include name='super.defaultAdUnit'/>
-          </b:with>
-        </b:includable>
-                </b:widget>
-              </b:section>
               <main class='centered-bottom' id='main' role='main' tabindex='-1'>
                 <b:if cond='data:view.isMultipleItems'>
                   <h2 class='main-heading'><data:messages.posts/></h2>
