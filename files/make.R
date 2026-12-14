@@ -142,6 +142,46 @@ validate_image_sources <- function(
   }
 }
 
+normalize_rmd_html <- function(html_lines) {
+  html_text <- paste(html_lines, collapse = "\n")
+  html_text <- gsub(
+    paste0(
+      '<script\\b[^>]*\\bsrc="[^"]*header-attrs\\.js"[^>]*>',
+      "\\s*</script>\\s*\n?"
+    ),
+    "",
+    html_text,
+    perl = TRUE
+  )
+
+  has_title_header <- grepl(
+    '<header\\b[^>]*\\bid="title-block-header"',
+    html_text,
+    perl = TRUE
+  )
+  if (!has_title_header) {
+    header_item <- paste0(
+      '<h[1-6]\\b[^>]*\\bclass="[^"]*\\b',
+      '(?:title|subtitle|author|date)\\b[^"]*"[^>]*>[\\s\\S]*?</h[1-6]>'
+    )
+    header_pattern <- paste0(
+      "(<body\\b[^>]*>)\\s*(",
+      header_item,
+      "(?:\\s*",
+      header_item,
+      ")*)"
+    )
+    html_text <- sub(
+      header_pattern,
+      '\\1\n<header id="title-block-header">\n\\2\n</header>\n',
+      html_text,
+      perl = TRUE
+    )
+  }
+
+  strsplit(html_text, "\n", fixed = TRUE)[[1]]
+}
+
 render_html <- function(source_file, output_file) {
   out_dir <- dirname(output_file)
   files_dir_name <- paste0(
@@ -171,6 +211,7 @@ render_html <- function(source_file, output_file) {
   html_lines <- readLines(output_file, warn = FALSE)
   html_lines <- rewrite_image_sources(html_lines, img_prefix, files_dir_name)
   validate_image_sources(html_lines, img_prefix, img_out_dir, files_dir_name)
+  html_lines <- normalize_rmd_html(html_lines)
   writeLines(html_lines, output_file)
 }
 

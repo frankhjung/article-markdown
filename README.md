@@ -11,18 +11,21 @@ supporting files.
 The publishing pipeline is automated using GitHub Actions and consists of five
 jobs with conditional branches:
 
-1. **Validate**: Checks that all required inputs (article name, title, and
-   labels) are present.
-2. **Detect**: Identifies the article type (Markdown or R Markdown) based on the
-   presence of `article.md` or `article.Rmd`.
-3. **Build MD**: Runs when `type=md`, compiles Markdown to HTML with Pandoc, and
-   uploads the artefact.
+1. **Validate**: Checks workflow inputs (`article_name` is required whenever
+   any override input is provided; empty inputs skip the run cleanly).
+2. **Detect**: Identifies the article type (Markdown or R Markdown) from
+   `article.md` or `article.Rmd` and extracts fallback `title` and `tags` from
+   YAML front matter.
+3. **Build MD**: Runs when `type=md`, compiles Markdown to HTML with Pandoc
+   (embedded base64 images via `--embed-resources`), and uploads the artefact.
 4. **Build RMD**: Runs when `type=rmd`, compiles R Markdown to HTML with
-   inline CSS and external `public/images/` files (rewritten to
-   `IMAGE_BASE_URL` in CI), and uploads the artefacts.
-5. **Publish**: Downloads the artefacts, pushes any `images/*` assets to the
-   orphan `blog-assets` branch, and publishes `article.html` to Blogger using
-   the Google Blogger API.
+   inline CSS, normalised `<header id="title-block-header">` metadata, and
+   external `public/images/` files (rewritten to `IMAGE_BASE_URL` in CI), and
+   uploads the artefacts.
+5. **Publish**: Downloads the artefacts, verifies the slug is not archived,
+   runs `scripts/publish-blogger.sh --preflight`, pushes any `.Rmd` `images/*`
+   assets to the orphan `blog-assets` branch, and creates or updates a Draft
+   Post via the native Blogger REST API v3 script.
 
 ```mermaid
 ---
@@ -36,19 +39,19 @@ graph LR
     %% Job: Validate
     subgraph ValidateJob ["Job: Validate Inputs"]
         direction LR
-        InputLogic{"Check Inputs:<br/>Name, Title, Labels"}
+        InputLogic{"Check Inputs:<br/>Name & Overrides"}
 
         InputLogic -- "All Empty" --> OutputSkip["Output: build=false"]
-        InputLogic -- "Partial / Missing" --> ExitFail["Exit 1 (Fail)"]
-        InputLogic -- "All Provided" --> OutputBuild["Output: build=true"]
+        InputLogic -- "Missing Name" --> ExitFail["Exit 1 (Fail)"]
+        InputLogic -- "Name Provided" --> OutputBuild["Output: build=true"]
     end
 
     %% Job: Detect
-    subgraph DetectJob ["Job: Detect Type"]
+    subgraph DetectJob ["Job: Detect Type & Metadata"]
         direction LR
         DetectLogic{"Check Article File"}
-        DetectLogic -- "article.md" --> TypeMD["Output: type=md"]
-        DetectLogic -- "article.Rmd" --> TypeRMD["Output: type=rmd"]
+        DetectLogic -- "article.md" --> TypeMD["Output: type=md + Front Matter"]
+        DetectLogic -- "article.Rmd" --> TypeRMD["Output: type=rmd + Front Matter"]
         DetectLogic -- "Not Found" --> DetectFail["Exit 1 (Fail)"]
     end
 
@@ -74,14 +77,15 @@ graph LR
     TypeRMD ==>|type=rmd| BuildRMDJob
 
     %% Job: Publish
-    subgraph PublishJob ["Job: Publish"]
+    subgraph PublishJob ["Job: Publish Draft"]
         direction LR
         StepDownload[/"Step: Download Artefacts"/]
-        StepVerify["Step: Verify Artefact"]
+        StepSlug["Step: Check Slug Not Archived"]
+        StepPreflight["Step: Pre-flight (Payload & Blogger)"]
         StepAssets["Step: Push blog-assets (if images)"]
-        StepBlogger["Step: Publish to Blogger"]
+        StepBlogger["Step: Publish Draft (publish-blogger.sh)"]
 
-        StepDownload --> StepVerify --> StepAssets --> StepBlogger
+        StepDownload --> StepSlug --> StepPreflight --> StepAssets --> StepBlogger
     end
 
     %% End State
@@ -116,7 +120,9 @@ markdown/
 │   └── puppeteer.json        # Puppeteer config for Mermaid CLI
 ├── images/                   # Shared images (if used)
 │   └── banner.jpg            # Template banner image
-├── docs/                     # Project docs
+├── docs/                     # Project docs (REQ-*, GLOSSARY.md)
+├── scripts/
+│   └── publish-blogger.sh    # Native Blogger REST API v3 draft publisher
 ├── <article>/                # Article subfolder
 │   ├── article.md|.Rmd       # Main content
 │   ├── Makefile              # Article build rules (hard link to template)
@@ -209,19 +215,21 @@ Images for the blog post should be placed in the article's `images/` folder.
 
 ### Convert and Annotate
 
-Blogger recommends images be no wider than 1600px for optimal display across
-devices. Use the root `Makefile` target below to convert an image to JPG
-(`1600px` max width) and set author/copyright EXIF metadata with the current
-year:
+Blogger enforces a practical ~1 MB limit on Post Payloads. Markdown builds embed
+images inline as base64, so compress banners locally with `make image-resize`
+first, then apply author and copyright EXIF metadata with `make image-annotate`
+(stripping metadata during resize prevents EXIF bloat from surviving, while
+annotating afterwards preserves copyright attribution):
 
 ```bash
-make image-annotate image=antibiotics/images/banner.png
+make image-resize image=antibiotics/images/banner.png
+make image-annotate image=antibiotics/images/banner.jpg
 ```
 
-Equivalent commands run by the target:
+Equivalent commands run by those targets:
 
 ```bash
-magick banner.png -resize 1600x banner.jpg
+magick banner.png -resize '1600x>' -strip -quality 82 banner.jpg
 YEAR=$(date +%Y)
 exiftool -overwrite_original -Copyright="© Frank H Jung $YEAR" -Artist="Frank H Jung" banner.jpg
 ```
@@ -234,45 +242,75 @@ exiftool banner.jpg
 
 ## Publishing to Blogger
 
-The GitHub Actions [workflow](.github/workflows/publish.yml) publishes articles
-to Blogger. It employs conditional validation for inputs:
+The GitHub Actions [workflow](.github/workflows/publish.yml) publishes Articles
+to Google Blogger as **Draft Posts** only via
+[publish-blogger.sh](scripts/publish-blogger.sh). Automated publishing never
+publishes a Post live and aborts if a matching Live Post or Scheduled Post (or
+duplicate Draft Post) already exists; review and publish Draft Posts manually
+in the Blogger UI. It employs conditional validation for inputs:
 
-- **All inputs empty**: The workflow exits successfully but skips the build.
-- **Partial inputs**: The workflow fails with a validation error.
-- **All inputs provided**: The workflow proceeds to build and publish.
-
-Inputs are technically marked as optional in the workflow configuration to
-support the "all empty" skip path, but are enforced at runtime if any are
-provided.
+- **All inputs empty**: The workflow exits successfully and skips the build.
+- **Override without `article_name`**: Fails validation.
+- **`article_name` provided**: Resolves `title` and `tags` from YAML front
+  matter unless overridden by optional `article_title` or `article_labels`.
 
 ### Trigger the Workflow
 
 1. Go to **Actions** → **publish article**
 2. Click **Run workflow**
 3. Enter the inputs:
-   - **Article folder name**: (e.g., `consciousness`)
-   - **Article title**: The title of the post on Blogger
-   - **Comma-separated list of labels**: Labels for the post
-   - **Workflow input names:** `article_name`, `article_title`, `article_labels`
+   - **Article folder name** (`article_name`, required; e.g., `consciousness`)
+   - **Article title** (`article_title`, optional override of front-matter
+     `title`)
+   - **Comma-separated list of labels** (`article_labels`, optional override of
+     front-matter `tags`)
 4. Click **Run workflow**
+
+### Local Testing and Post Payloads
+
+Both `.md` (embedded base64 images via `--embed-resources`) and `.Rmd` (external
+`blog-assets` images) builds produce a standalone `public/article.html` Compiled
+Article for local review. When publishing, `scripts/publish-blogger.sh` strips
+embedded `<style>` blocks and duplicate `<header id="title-block-header">`
+metadata, keeps external HTTPS `<head>` scripts plus `<body>` content, enforces
+the `1,000,000`-byte Post Payload limit, and always sends an explicit
+`"labels": [...]` JSON array:
+
+```bash
+# Offline inspection of the extracted JSON Post Payload
+scripts/publish-blogger.sh --dry-run \
+  --source-file test-md/public/article.html \
+  --title "Title Here" \
+  --labels "test"
+
+# Live Blogger check (no writes) requiring BLOGGER_* environment variables
+scripts/publish-blogger.sh --preflight \
+  --source-file test-md/public/article.html \
+  --title "Title Here" \
+  --labels "test"
+```
 
 ### External R Markdown Images (`blog-assets`)
 
-Blogger enforces a practical ~1 MB HTML post limit, so R Markdown builds keep
-images external instead of base64-encoding them inside `article.html`:
+R Markdown builds keep charts and banners external instead of base64-encoding
+them inside `article.html`:
 
 - `build_rmd` sets `IMAGE_BASE_URL` to
   `https://raw.githubusercontent.com/<owner>/<repo>/blog-assets/<article>` and
   archives `public/article.html` plus `public/images/*`.
-- `publish` serialises pushes under the `publish-blog-assets` concurrency group,
-  replaces `<article>/images/` on the orphan `blog-assets` branch, and pushes
-  before invoking `ghcr.io/frankhjung/blogger:1.4`.
+- `publish` serialises runs under the `publish-blog-assets` concurrency group,
+  verifies the slug is not archived and passes
+  `scripts/publish-blogger.sh --preflight` before mutating `blog-assets`,
+  replaces `<article>/images/` cleanly, and creates or updates the Draft Post.
 - Local builds without `IMAGE_BASE_URL` use relative `src="images/<file>"`
   paths so `public/article.html` opens offline from `public/images/`.
 
 ### Required Secrets
 
-Configure these in **Settings** → **Secrets and variables** → **Actions**:
+Configure these in **Settings** → **Secrets and variables** → **Actions**
+(passed to `scripts/publish-blogger.sh` via environment variables; local runs
+also accept unprefixed `BLOG_ID`, `CLIENT_ID`, `CLIENT_SECRET`, and
+`REFRESH_TOKEN`):
 
 | Secret                  | Description                                    |
 | ----------------------- | ---------------------------------------------- |
@@ -283,14 +321,11 @@ Configure these in **Settings** → **Secrets and variables** → **Actions**:
 
 See
 [Blogger API documentation](https://developers.google.com/blogger/docs/3.0/using)
-for setup instructions.
-
-For guidance on obtaining an OAuth refresh token (required for
-`BLOGGER_REFRESH_TOKEN`), see the Google OAuth 2.0 documentation.
+and [refresh_token.md](docs/refresh_token.md) for setup instructions.
 
 ## Docker Images
 
-The pipeline uses three Docker images:
+The pipeline uses two Docker images for reproducible document compilation:
 
 ### Pandoc (DockerHub)
 
@@ -308,15 +343,6 @@ Used to build HTML articles from R Markdown.
 ```bash
 # Pull image
 docker pull ghcr.io/frankhjung/gnur:4.5.2
-```
-
-### Blogger (GHCR)
-
-Used to publish articles to Blogger.
-
-```bash
-# Pull image
-docker pull ghcr.io/frankhjung/blogger:1.4
 ```
 
 ## Mermaid Diagrams
@@ -366,34 +392,31 @@ mmdc -i input.mmd -o output.png
 
 ## Archiving Articles
 
-To reduce the number of articles in the main repository while preserving their
-history, you can archive them using git tags and optionally export them as
-standalone tarballs. This keeps the main repo clean while still allowing access
-to the archived content if needed.
-
-The workflow:
+To retire completed Articles from `main` while preserving history and external
+`blog-assets` images, run `make archive` from a clean `main` branch. Archiving
+permanently reserves the Article slug (`make new-article` and `publish.yml`
+reject slugs with existing `archive/<article>` or `archive/<article>-assets`
+tags) and leaves `<article>/images/` intact on `blog-assets` so Live Posts
+continue rendering images cleanly:
 
 ```bash
-article="name"  # Replace with your article name
-
-# 1. Tag the current state with a clear annotation
-git tag -a archive/$article -m "archive: $article"
-
-# 2. (Optional but recommended) Export a standalone tarball
-git archive --format=tar.gz -o ./archives/$article.tar.gz archive/$article $article
-
-# 3. Remove from the working tree
-git rm -r $article
-git commit -m "chore: archive $article (see tag archive/$article)"
-
-# 4. Push both the commit and the tag
-git push origin main
-git push origin archive/$article
+make archive name=<article>
 ```
 
-The tarball in step 2 is optional but gives you a portable, truly read-only
-snapshot that doesn't require git to access - useful if the repo ever moves or
-is reorganised.
+`make archive` checks that `HEAD` is on `main` with a clean working tree and no
+tag collisions, creates `archive/<article>` on `main` (plus
+`archive/<article>-assets` on `origin/blog-assets` if external images exist),
+deletes `<article>/` from `main`, and pushes both the commit and archive tags.
+
+Optionally export standalone read-only tarballs:
+
+```bash
+article="name"  # Replace with your archived article name
+git archive --format=tar.gz -o "./archives/${article}.tar.gz" \
+  "archive/${article}" "$article"
+git archive --format=tar.gz -o "./archives/${article}-assets.tar.gz" \
+  "archive/${article}-assets" "$article"
+```
 
 To list articles in reverse date order you can use the following command:
 

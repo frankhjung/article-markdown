@@ -2,7 +2,7 @@
 title: "Test"
 author: "[Frank Jung](https://www.linkedin.com/in/frankjung/)"
 date: "`r format(Sys.time(), format='%d %b %Y')`"
-labels: "[test]"
+tags: [test]
 ---
 
 ```{r setup, include=FALSE, echo=FALSE, message=FALSE, warning=FALSE}

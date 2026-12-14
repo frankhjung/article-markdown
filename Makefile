@@ -32,6 +32,23 @@ new-article: ## Create a new article with boilerplate (usage: make new-article n
 		echo "Article '$(name)' already exists!"; \
 		exit 1; \
 	fi
+	@for tag in "archive/$(name)" "archive/$(name)-assets"; do \
+		if git show-ref --verify --quiet "refs/tags/$${tag}"; then \
+			echo "ERROR: slug '$(name)' is archived (local tag '$${tag}' exists)." >&2; \
+			exit 1; \
+		fi; \
+	done
+	@if git remote get-url origin >/dev/null 2>&1; then \
+		if remote_tags=$$(git ls-remote --tags origin "refs/tags/archive/$(name)" "refs/tags/archive/$(name)-assets" 2>/dev/null); then \
+			if [[ -n "$${remote_tags}" ]]; then \
+				echo "ERROR: slug '$(name)' is archived on origin:" >&2; \
+				echo "$${remote_tags}" >&2; \
+				exit 1; \
+			fi; \
+		else \
+			echo "Warning: unable to query origin for archived tags (offline?)." >&2; \
+		fi; \
+	fi
 	@mkdir -p "$(name)"
 	@if [[ "$(type)" = "rmd" ]]; then \
 		cp files/article.Rmd "$(name)/article.Rmd"; \
@@ -65,7 +82,7 @@ image-annotate: ## Set copyright metadata on image (usage: make image-annotate i
 	exiftool -overwrite_original -Copyright="© Frank H Jung $$YEAR" -Artist="Frank H Jung" "$(image)"; \
 	echo "Annotated: $(image)"
 
-image-resize: ## Resize image to JPG (1600px wide) (usage: make image-resize image=path/to/banner.png)
+image-resize: ## Resize and compress image to JPG (max 1600px wide) (usage: make image-resize image=path/to/banner.png)
 	@if [[ -z "$(image)" ]]; then \
 		echo "ERROR: image is required."; \
 		echo "Usage: make image-resize image=<path/to/image.png>"; \
@@ -77,7 +94,7 @@ image-resize: ## Resize image to JPG (1600px wide) (usage: make image-resize ima
 	fi
 	@input="$(image)"; \
 	output="$${input%.*}.jpg"; \
-	magick "$$input" -resize 1600x "$$output"; \
+	magick "$$input" -resize '1600x>' -strip -quality 82 "$$output"; \
 	echo "Resized: $$output"
 
 update-links: ## Re-link shared files for all articles (useful if files are updated)
@@ -97,21 +114,58 @@ update-links: ## Re-link shared files for all articles (useful if files are upda
 	done
 
 archive: ## Archive an article (usage: make archive name=article-name)
-	@if [[ -z "$(name)" ]]; then \
-		echo "ERROR: name is required."; \
-		echo "Usage: make archive name=<article-name>"; \
+	@set -euo pipefail; \
+	if [[ -z "$(name)" ]]; then \
+		echo "ERROR: name is required." >&2; \
+		echo "Usage: make archive name=<article-name>" >&2; \
 		exit 1; \
-	elif [[ ! -d "$(name)" ]]; then \
-		echo "ERROR: article not found: $(name)"; \
+	fi; \
+	if [[ ! -d "$(name)" ]]; then \
+		echo "ERROR: article not found: $(name)" >&2; \
 		exit 1; \
+	fi; \
+	branch=$$(git rev-parse --abbrev-ref HEAD); \
+	if [[ "$${branch}" != "main" ]]; then \
+		echo "ERROR: make archive must be run on branch 'main' (current: '$${branch}')." >&2; \
+		exit 1; \
+	fi; \
+	if [[ -n "$$(git status --porcelain)" ]]; then \
+		echo "ERROR: working tree or index has uncommitted changes." >&2; \
+		exit 1; \
+	fi; \
+	for tag in "archive/$(name)" "archive/$(name)-assets"; do \
+		if git show-ref --verify --quiet "refs/tags/$${tag}"; then \
+			echo "ERROR: local tag '$${tag}' already exists." >&2; \
+			exit 1; \
+		fi; \
+	done; \
+	remote_tags=$$(git ls-remote --tags origin "refs/tags/archive/$(name)" "refs/tags/archive/$(name)-assets"); \
+	if [[ -n "$${remote_tags}" ]]; then \
+		echo "ERROR: archive tag already exists on origin:" >&2; \
+		echo "$${remote_tags}" >&2; \
+		exit 1; \
+	fi; \
+	has_assets=false; \
+	if git ls-remote --exit-code --heads origin blog-assets >/dev/null 2>&1; then \
+		git fetch --quiet --depth=1 origin blog-assets; \
+		if [[ -n "$$(git ls-tree --name-only FETCH_HEAD -- "$(name)")" ]]; then \
+			has_assets=true; \
+		fi; \
+	fi; \
+	echo "Archiving article: $(name)"; \
+	git tag -a "archive/$(name)" -m "archive: $(name)"; \
+	if [[ "$${has_assets}" == "true" ]]; then \
+		git tag -a "archive/$(name)-assets" FETCH_HEAD -m "archive: $(name) blog-assets"; \
 	else \
-		echo "Archiving article: $(name)"; \
+		echo "Notice: no '$(name)/' assets on origin/blog-assets; skipping archive/$(name)-assets tag."; \
+	fi; \
+	git rm -r "$(name)"; \
+	git commit -m "chore: archive $(name) (see tag archive/$(name))"; \
+	git push origin main; \
+	git push origin "archive/$(name)"; \
+	if [[ "$${has_assets}" == "true" ]]; then \
+		git push origin "archive/$(name)-assets"; \
 	fi
-	@git tag -a archive/$(name) -m "archive: $(name)"
-	@git rm -r "$(name)"
-	@git commit -m "chore: archive $(name) (see tag archive/$(name))"
-	@git push origin "$$(git rev-parse --abbrev-ref HEAD)"
-	@git push origin archive/$(name)
 
 $(ARTICLES:%=%-clean): ## Clean a specific article
 	@echo "Cleaning article: $(@:%-clean=%)"

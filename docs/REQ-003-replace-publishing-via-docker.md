@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: completed
 ---
 
 # REQ-003 Direct Blogger Publishing Without Docker

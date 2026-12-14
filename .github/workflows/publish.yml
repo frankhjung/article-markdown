@@ -9,11 +9,11 @@ on:
         required: false
         type: string
       article_title:
-        description: "Article title"
+        description: "Article title (optional override of front-matter title)"
         required: false
         type: string
       article_labels:
-        description: "Comma-separated list of labels"
+        description: "Comma-separated labels (optional override of front-matter tags)"
         required: false
         type: string
 
@@ -26,26 +26,23 @@ jobs:
     steps:
       - name: check article inputs
         id: check
+        env:
+          ARTICLE_NAME: ${{ inputs.article_name }}
+          ARTICLE_TITLE: ${{ inputs.article_title }}
+          ARTICLE_LABELS: ${{ inputs.article_labels }}
         shell: bash
         run: |
-          article_name="${{ inputs.article_name }}"
-          article_title="${{ inputs.article_title }}"
-          article_labels="${{ inputs.article_labels }}"
-          # If article_name, article_title, and article_labels are all empty
-          if [[ -z "$article_name" \
-                && -z "$article_title" \
-                && -z "$article_labels" ]]; then
-            echo "build=false" >> "$GITHUB_OUTPUT"
+          if [[ -z "${ARTICLE_NAME}" \
+                && -z "${ARTICLE_TITLE}" \
+                && -z "${ARTICLE_LABELS}" ]]; then
+            echo "build=false" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
-          # If article_name, article_title, or article_labels are empty
-          if [[ -z "$article_name" \
-                || -z "$article_title" \
-                || -z "$article_labels" ]]; then
-            echo "ERROR: article_name, article_title, and article_labels are all required." >&2
+          if [[ -z "${ARTICLE_NAME}" ]]; then
+            echo "ERROR: article_name is required when overrides are set." >&2
             exit 1
           fi
-          echo "build=true" >> "$GITHUB_OUTPUT"
+          echo "build=true" >> "${GITHUB_OUTPUT}"
 
   detect:
     name: detect ${{ inputs.article_name }}
@@ -54,6 +51,8 @@ jobs:
     if: needs.validate.outputs.build == 'true'
     outputs:
       type: ${{ steps.detect.outputs.type }}
+      title: ${{ steps.meta.outputs.title }}
+      labels: ${{ steps.meta.outputs.labels }}
 
     steps:
       - name: shallow checkout
@@ -63,17 +62,97 @@ jobs:
 
       - name: detect article type
         id: detect
+        env:
+          ARTICLE_NAME: ${{ inputs.article_name }}
         shell: bash
         run: |
-          dir="${{ inputs.article_name }}"
-          if [[ -f "${dir}/article.md" ]]; then
-            echo "type=md" >> "$GITHUB_OUTPUT"
-          elif [[ -f "${dir}/article.Rmd" ]]; then
-            echo "type=rmd" >> "$GITHUB_OUTPUT"
+          if [[ -f "${ARTICLE_NAME}/article.md" ]]; then
+            echo "type=md" >> "${GITHUB_OUTPUT}"
+            echo "file=${ARTICLE_NAME}/article.md" >> "${GITHUB_OUTPUT}"
+          elif [[ -f "${ARTICLE_NAME}/article.Rmd" ]]; then
+            echo "type=rmd" >> "${GITHUB_OUTPUT}"
+            echo "file=${ARTICLE_NAME}/article.Rmd" >> "${GITHUB_OUTPUT}"
           else
-            echo "ERROR: No article found with name ${{ inputs.article_name }}" >&2
+            echo "ERROR: No article found with name ${ARTICLE_NAME}" >&2
             exit 1
           fi
+
+      - name: resolve article metadata
+        id: meta
+        env:
+          ARTICLE_FILE: ${{ steps.detect.outputs.file }}
+          OVERRIDE_TITLE: ${{ inputs.article_title }}
+          OVERRIDE_LABELS: ${{ inputs.article_labels }}
+        shell: python3 {0}
+        run: |
+          import os
+          import sys
+          import uuid
+          import yaml
+
+          def extract_front_matter(path: str) -> dict:
+              with open(path, encoding="utf-8") as fh:
+                  lines = fh.read().splitlines()
+              if not lines or lines[0].strip() != "---":
+                  return {}
+              end_idx = None
+              for idx, line in enumerate(lines[1:], start=1):
+                  if line.strip() in ("---", "..."):
+                      end_idx = idx
+                      break
+              if end_idx is None:
+                  sys.exit(f"ERROR: Unterminated YAML front matter in {path}")
+              parsed = yaml.safe_load("\n".join(lines[1:end_idx]))
+              if parsed is None:
+                  return {}
+              if not isinstance(parsed, dict):
+                  sys.exit(f"ERROR: Front matter must be a mapping in {path}")
+              return parsed
+
+          article_file = os.environ["ARTICLE_FILE"]
+          meta = extract_front_matter(article_file)
+
+          override_title = os.environ.get("OVERRIDE_TITLE", "").strip()
+          raw_title = override_title if override_title else meta.get("title", "")
+          if not isinstance(raw_title, str) or not raw_title.strip():
+              sys.exit(f"ERROR: Resolved article title is empty for {article_file}")
+          resolved_title = raw_title.strip()
+          if "\n" in resolved_title or "\r" in resolved_title:
+              sys.exit("ERROR: Article title must be a single line")
+
+          override_labels = os.environ.get("OVERRIDE_LABELS", "").strip()
+          raw_tags = meta.get("tags")
+          if raw_tags is not None:
+              if not isinstance(raw_tags, list):
+                  sys.exit(f"ERROR: Front-matter 'tags' must be a YAML list in {article_file}")
+              clean_tags = []
+              for tag in raw_tags:
+                  if tag is None or not str(tag).strip():
+                      sys.exit(f"ERROR: Empty entry in front-matter 'tags' in {article_file}")
+                  tag_str = str(tag).strip()
+                  if "," in tag_str:
+                      sys.exit(
+                          f"ERROR: Front-matter tag contains a comma (',') in {article_file}: {tag_str}"
+                      )
+                  clean_tags.append(tag_str)
+          else:
+              clean_tags = []
+
+          if override_labels:
+              resolved_labels = ",".join(
+                  part.strip() for part in override_labels.split(",") if part.strip()
+              )
+          else:
+              resolved_labels = ",".join(clean_tags)
+
+          if "\n" in resolved_labels or "\r" in resolved_labels:
+              sys.exit("ERROR: Resolved labels must be a single line")
+
+          gh_out = os.environ["GITHUB_OUTPUT"]
+          delim = f"EOF_{uuid.uuid4().hex}"
+          with open(gh_out, "a", encoding="utf-8") as fh:
+              fh.write(f"title<<{delim}\n{resolved_title}\n{delim}\n")
+              fh.write(f"labels<<{delim}\n{resolved_labels}\n{delim}\n")
 
   build_md:
     name: build md ${{ inputs.article_name }}
@@ -136,10 +215,12 @@ jobs:
       group: publish-blog-assets
       cancel-in-progress: false
     needs:
+      - detect
       - build_md
       - build_rmd
     if: >-
       always() &&
+      needs.detect.result == 'success' &&
       (needs.build_md.result == 'success' || needs.build_rmd.result == 'success')
 
     steps:
@@ -149,18 +230,59 @@ jobs:
           name: article
 
       - name: verify artifact
+        shell: bash
         run: |
           ls -l article.html
           if [[ -d images ]]; then ls -l images/; fi
+
+      - name: checkout publisher tooling
+        uses: actions/checkout@v5
+        with:
+          path: repo
+          fetch-depth: 1
+
+      - name: verify slug not archived
+        env:
+          ARTICLE_NAME: ${{ inputs.article_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          matches="$(
+            git -C repo ls-remote --tags origin \
+              "refs/tags/archive/${ARTICLE_NAME}" \
+              "refs/tags/archive/${ARTICLE_NAME}-assets"
+          )"
+          if [[ -n "${matches}" ]]; then
+            echo "ERROR: Slug '${ARTICLE_NAME}' is archived on origin:" >&2
+            echo "${matches}" >&2
+            exit 1
+          fi
+
+      - name: preflight blogger checks
+        env:
+          ARTICLE_TITLE: ${{ needs.detect.outputs.title }}
+          ARTICLE_LABELS: ${{ needs.detect.outputs.labels }}
+          BLOGGER_BLOG_ID: ${{ secrets.BLOGGER_BLOG_ID }}
+          BLOGGER_CLIENT_ID: ${{ secrets.BLOGGER_CLIENT_ID }}
+          BLOGGER_CLIENT_SECRET: ${{ secrets.BLOGGER_CLIENT_SECRET }}
+          BLOGGER_REFRESH_TOKEN: ${{ secrets.BLOGGER_REFRESH_TOKEN }}
+        shell: bash
+        run: |
+          chmod +x repo/scripts/publish-blogger.sh
+          repo/scripts/publish-blogger.sh \
+            --preflight \
+            --source-file article.html \
+            --title "${ARTICLE_TITLE}" \
+            --labels "${ARTICLE_LABELS}"
 
       - name: check external images
         id: assets
         shell: bash
         run: |
           if [[ -d images ]] && compgen -G "images/*" > /dev/null; then
-            echo "has_images=true" >> "$GITHUB_OUTPUT"
+            echo "has_images=true" >> "${GITHUB_OUTPUT}"
           else
-            echo "has_images=false" >> "$GITHUB_OUTPUT"
+            echo "has_images=false" >> "${GITHUB_OUTPUT}"
           fi
 
       - name: checkout blog-assets workspace
@@ -206,14 +328,17 @@ jobs:
           cd ..
           rm -rf assets-repo
 
-      - name: publish to blog
-        uses: docker://ghcr.io/frankhjung/blogger:1.4
-        with:
-          args: >-
-            --source-file "article.html"
-            --title "${{ inputs.article_title }}"
-            --labels "${{ inputs.article_labels }}"
-            --blog-id "${{ secrets.BLOGGER_BLOG_ID }}"
-            --client-id "${{ secrets.BLOGGER_CLIENT_ID }}"
-            --client-secret "${{ secrets.BLOGGER_CLIENT_SECRET }}"
-            --refresh-token "${{ secrets.BLOGGER_REFRESH_TOKEN }}"
+      - name: publish draft to blogger
+        env:
+          ARTICLE_TITLE: ${{ needs.detect.outputs.title }}
+          ARTICLE_LABELS: ${{ needs.detect.outputs.labels }}
+          BLOGGER_BLOG_ID: ${{ secrets.BLOGGER_BLOG_ID }}
+          BLOGGER_CLIENT_ID: ${{ secrets.BLOGGER_CLIENT_ID }}
+          BLOGGER_CLIENT_SECRET: ${{ secrets.BLOGGER_CLIENT_SECRET }}
+          BLOGGER_REFRESH_TOKEN: ${{ secrets.BLOGGER_REFRESH_TOKEN }}
+        shell: bash
+        run: |
+          repo/scripts/publish-blogger.sh \
+            --source-file article.html \
+            --title "${ARTICLE_TITLE}" \
+            --labels "${ARTICLE_LABELS}"

@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: completed
 ---
 
 # REQ-002 Externalising R Markdown Graphs for Blogger Publishing
