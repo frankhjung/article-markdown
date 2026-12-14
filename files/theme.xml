@@ -34,7 +34,7 @@
       default="$(robotoNormal15)"  value="normal normal 17px Georgia, Utopia, &#39;Palatino Linotype&#39;, Palatino, serif"/>
   <Variable name="body.text.color" description="Color"
       type="color"
-      default="#757575"  value="#757575"/>
+      default="#5c5c5c"  value="#5c5c5c"/>
 </Group>
 
 <Group description="Backgrounds">
@@ -126,7 +126,7 @@
       default="$(body.text.font)"  value="normal normal 17px Georgia, Utopia, &#39;Palatino Linotype&#39;, Palatino, serif"/>
   <Variable name="posts.text.color" description="Post text color"
       type="color"
-      default="$(body.text.color)"  value="#757575"/>
+      default="$(body.text.color)"  value="#5c5c5c"/>
   <Variable name="posts.byline.color" description="Post byline color"
       type="color"
       default="rgba(0, 0, 0, 0.54)"  value="rgba(0, 0, 0, 0.54)"/>
@@ -265,7 +265,7 @@
 <Group description="Attribution" selector=".widget.Attribution">
   <Variable name="attribution.text.color" description="Attribution text color"
       type="color"
-      default="$(body.text.color)"  value="#757575"/>
+      default="$(body.text.color)"  value="#5c5c5c"/>
   <Variable name="attribution.link.color" description="Attribution link color"
       type="color"
       default="$(body.link.color)"  value="#2196f3"/>
@@ -2562,7 +2562,7 @@ margin-left:40px
   border-radius: 3px;
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, Monaco,
     "Courier New", monospace;
-  font-size: 0.85em;
+  font-size: 0.75em;
   color: #24292e;
   background: #f3f6f9;
   border: 1px solid #e1e4e8;
@@ -2614,6 +2614,7 @@ margin-left:40px
   border-collapse: collapse;
   width: 100%;
   margin: 1em 0;
+  font-size: 15px;
 }
 .post-body th,
 .post-body td {
