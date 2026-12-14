@@ -167,7 +167,7 @@ jobs:
           fetch-depth: 1
 
       - name: build html from md
-        uses: docker://frankhjung/pandoc:3.1.11.1
+        uses: docker://frankhjung/pandoc:3.11
         with:
           args: make -B ${{ inputs.article_name }}
 
@@ -190,7 +190,7 @@ jobs:
           fetch-depth: 1
 
       - name: build html from rmd
-        uses: docker://ghcr.io/frankhjung/gnur:4.5.2
+        uses: docker://ghcr.io/frankhjung/gnur:4.6.2
         env:
           IMAGE_BASE_URL: >-
             https://raw.githubusercontent.com/${{ github.repository }}/blog-assets/${{ inputs.article_name }}
