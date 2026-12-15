@@ -22,6 +22,26 @@ image files over public HTTPS for R Markdown Posts. Unlike the main branch, the
 Asset Branch retains an Article's images permanently even after the Article is
 archived.
 
+## Build Artefact
+
+The immutable output bundle produced by a workflow build job and consumed by the
+downstream publish job, containing `article.html`, `manifest.json`, and
+optional staged `images/*` files. Publishing derives target `Slug`, `title`,
+`Labels`, and image presence solely from the verified Build Artefact rather than
+ad-hoc cross-job flags.
+
+_Avoid_: build output, job artefact
+
+## Build Plan
+
+The deterministic pre-build decision (`skip` or `build`) resolved from workflow
+dispatch inputs and Article front matter before any container build runs. A
+Build Plan records the validated `Slug`, Article type (`md` or `rmd`), resolved
+title, `Labels`, and authoritative `Runtime Policy` image. Distinct from the
+downstream Publish Plan.
+
+_Avoid_: publish plan, build spec
+
 ## Compiled Article
 
 The standalone HTML document generated locally or in continuous integration from
@@ -41,9 +61,10 @@ transitions a Post to Live Post or Scheduled Post status.
 
 A publisher or rendering stage allowed to perform side effects such as OAuth
 token exchange, Blogger API reads and writes, `rmarkdown` rendering, image
-staging, and staged output commits to `public/`. In this repository, effectful
-stages live in `scripts/blogger/client.sh` and the render, stage, and commit
-steps of `files/make.R`.
+staging, Asset Branch Git pushes, and staged output commits to `public/`. In
+this repository, effectful stages live in `scripts/blogger/client.sh`,
+`scripts/publish-assets.sh`, and the render, stage, and commit steps of
+`files/make.R`.
 
 ## Labels
 
@@ -80,7 +101,7 @@ The deterministic decision (`create`, `update`, or `abort`) derived from
 comparing a target Article title against existing Blogger Posts before any
 remote write occurs. A Publish Plan captures the chosen action, the target Draft
 Post identifier when updating, and the conflicting matches and reason when
-aborting.
+aborting. Distinct from the upstream Build Plan.
 
 _Avoid_: write action, diff
 
@@ -94,8 +115,18 @@ environment contracts without owning Blogger domain rules directly.
 
 A module or pipeline stage that must not perform network, OAuth, `curl`, or
 external render side effects. Pure stages in this repository are
-`scripts/blogger/payload.sh`, `scripts/blogger/plan.sh`, and the in-memory
-`xml2` DOM transform and Validation Gate stages in `files/make.R`.
+`scripts/publish_plan.py`, `scripts/blogger/payload.sh`,
+`scripts/blogger/plan.sh`, and the in-memory `xml2` DOM transform and Validation
+Gate stages in `files/make.R`.
+
+## Runtime Policy
+
+The single authoritative declaration (`config/runtimes.json`) of container
+images and pinned tags used across build and continuous integration workflows.
+Workflow YAML files must match the declared Runtime Policy without unmanaged
+images or drifted tags.
+
+_Avoid_: image list, pinned versions
 
 ## Scheduled Post
 

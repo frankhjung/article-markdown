@@ -6,12 +6,13 @@
 ARTICLES := $(patsubst %/Makefile,%,$(wildcard */Makefile))
 ARTICLE_TARGET := $(or $(output),default)
 SHELL    := /bin/bash
-SHELL_SCRIPTS := scripts/publish-blogger.sh scripts/slug-reservation.sh $(wildcard scripts/blogger/*.sh) $(wildcard scripts/tests/*.sh)
+SHELL_SCRIPTS := scripts/publish-blogger.sh scripts/publish-assets.sh scripts/slug-reservation.sh $(wildcard scripts/blogger/*.sh) $(wildcard scripts/tests/*.sh)
 SHELL_TESTS := $(filter-out scripts/tests/test-rmd-payload.sh,$(sort $(wildcard scripts/tests/test-*.sh)))
+PYTHON_SCRIPTS := scripts/publish_plan.py scripts/tests/test_publish_plan.py
 
 .DELETE_ON_ERROR:
 
-.PHONY: archive check clean help image-annotate image-resize list-articles new-article test test-rmd-pipeline test-rmd-roundtrip test-shell update-links $(ARTICLES) $(ARTICLES:%=%-clean)
+.PHONY: archive check clean help image-annotate image-resize list-articles new-article test test-python test-rmd-pipeline test-rmd-roundtrip test-shell update-links $(ARTICLES) $(ARTICLES:%=%-clean)
 
 help: ## Show this help message
 	@echo Markdown Articles Pipeline
@@ -143,7 +144,7 @@ list-articles: ## List all articles
 
 clean: $(ARTICLES:%=%-clean) ## Clean all articles
 
-check: ## Lint shell scripts and R Markdown scripts
+check: ## Lint shell, Python, workflow versions, and R Markdown scripts
 	@set -euo pipefail; \
 	echo "Checking Bash syntax..."; \
 	bash -n $(SHELL_SCRIPTS); \
@@ -155,8 +156,23 @@ check: ## Lint shell scripts and R Markdown scripts
 	else \
 		echo "Skipping shfmt (not installed)."; \
 	fi; \
+	echo "Checking Python syntax..."; \
+	python3 -m py_compile $(PYTHON_SCRIPTS); \
+	if command -v ruff >/dev/null 2>&1; then \
+		echo "Running ruff..."; \
+		ruff check $(PYTHON_SCRIPTS); \
+		ruff format --check $(PYTHON_SCRIPTS); \
+	else \
+		echo "Skipping ruff (not installed)."; \
+	fi; \
+	echo "Checking workflow runtime versions..."; \
+	python3 scripts/publish_plan.py check-versions; \
 	Rscript -e 'if (requireNamespace("lintr", quietly = TRUE)) { lints <- c(lintr::lint("files/make.R"), lintr::lint("scripts/tests/test-rmd-pipeline.R")); if (length(lints) > 0) { print(lints); quit(status = 1) } } else cat("Skipping lintr (not installed).\n")'; \
 	echo "All checks passed."
+
+test-python: ## Run offline Python unit and CLI tests
+	@set -euo pipefail; \
+	python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
 
 test-shell: ## Run offline shell unit and integration tests
 	@set -euo pipefail; \
@@ -172,4 +188,4 @@ test-rmd-roundtrip: ## Run R Markdown render to Blogger payload round-trip check
 	@set -euo pipefail; \
 	bash scripts/tests/test-rmd-payload.sh
 
-test: test-shell test-rmd-pipeline ## Run all offline tests
+test: test-shell test-python test-rmd-pipeline ## Run all offline tests

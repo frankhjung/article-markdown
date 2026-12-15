@@ -4,6 +4,7 @@ name: ci scripts
 on:
   push:
     paths:
+      - "config/**"
       - "scripts/**"
       - "files/make.R"
       - "test-rmd/**"
@@ -11,6 +12,7 @@ on:
       - "Makefile"
   pull_request:
     paths:
+      - "config/**"
       - "scripts/**"
       - "files/make.R"
       - "test-rmd/**"
@@ -42,9 +44,18 @@ jobs:
             shfmt -d -i 2 -ci "${scripts[@]}"
           fi
 
+      - name: python syntax and workflow runtime policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/publish_plan.py scripts/tests/test_publish_plan.py
+          python3 scripts/publish_plan.py check-versions
+
       - name: run offline script tests
         shell: bash
-        run: make test-shell
+        run: |
+          make test-shell
+          make test-python
 
   rmd-pipeline:
     name: test R Markdown transform pipeline
