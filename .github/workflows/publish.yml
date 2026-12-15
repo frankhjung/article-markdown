@@ -60,6 +60,13 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: verify slug not archived (fail-fast)
+        env:
+          ARTICLE_NAME: ${{ inputs.article_name }}
+        shell: bash
+        run: |
+          bash scripts/slug-reservation.sh assert "${ARTICLE_NAME}"
+
       - name: detect article type
         id: detect
         env:
@@ -246,17 +253,7 @@ jobs:
           ARTICLE_NAME: ${{ inputs.article_name }}
         shell: bash
         run: |
-          set -euo pipefail
-          matches="$(
-            git -C repo ls-remote --tags origin \
-              "refs/tags/archive/${ARTICLE_NAME}" \
-              "refs/tags/archive/${ARTICLE_NAME}-assets"
-          )"
-          if [[ -n "${matches}" ]]; then
-            echo "ERROR: Slug '${ARTICLE_NAME}' is archived on origin:" >&2
-            echo "${matches}" >&2
-            exit 1
-          fi
+          bash repo/scripts/slug-reservation.sh assert --repo repo "${ARTICLE_NAME}"
 
       - name: preflight blogger checks
         env:

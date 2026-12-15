@@ -72,6 +72,16 @@ A Post queued on Blogger (`SCHEDULED` status) for automatic publication at a
 future timestamp. Automated publishing treats any Scheduled Post with the same
 title as immutable and aborts rather than overwriting it.
 
+## Slug
+
+The unique, permanent lowercase kebab-case folder identifier of an Article
+across active and archived history. Once an Article is archived, its Slug is
+permanently reserved so neither new Articles nor subsequent publications can
+reuse it, and Slugs ending with `-assets` are disallowed to avoid colliding
+with archived asset references.
+
+_Avoid_: article name, folder path
+
 ## Tags
 
 The list of topical keywords declared in an Article's YAML front matter

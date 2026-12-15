@@ -32,23 +32,7 @@ new-article: ## Create a new article with boilerplate (usage: make new-article n
 		echo "Article '$(name)' already exists!"; \
 		exit 1; \
 	fi
-	@for tag in "archive/$(name)" "archive/$(name)-assets"; do \
-		if git show-ref --verify --quiet "refs/tags/$${tag}"; then \
-			echo "ERROR: slug '$(name)' is archived (local tag '$${tag}' exists)." >&2; \
-			exit 1; \
-		fi; \
-	done
-	@if git remote get-url origin >/dev/null 2>&1; then \
-		if remote_tags=$$(git ls-remote --tags origin "refs/tags/archive/$(name)" "refs/tags/archive/$(name)-assets" 2>/dev/null); then \
-			if [[ -n "$${remote_tags}" ]]; then \
-				echo "ERROR: slug '$(name)' is archived on origin:" >&2; \
-				echo "$${remote_tags}" >&2; \
-				exit 1; \
-			fi; \
-		else \
-			echo "Warning: unable to query origin for archived tags (offline?)." >&2; \
-		fi; \
-	fi
+	@bash scripts/slug-reservation.sh assert --allow-offline "$(name)"
 	@mkdir -p "$(name)"
 	@if [[ "$(type)" = "rmd" ]]; then \
 		cp files/article.Rmd "$(name)/article.Rmd"; \
@@ -133,39 +117,16 @@ archive: ## Archive an article (usage: make archive name=article-name)
 		echo "ERROR: working tree or index has uncommitted changes." >&2; \
 		exit 1; \
 	fi; \
-	for tag in "archive/$(name)" "archive/$(name)-assets"; do \
-		if git show-ref --verify --quiet "refs/tags/$${tag}"; then \
-			echo "ERROR: local tag '$${tag}' already exists." >&2; \
-			exit 1; \
-		fi; \
-	done; \
-	remote_tags=$$(git ls-remote --tags origin "refs/tags/archive/$(name)" "refs/tags/archive/$(name)-assets"); \
-	if [[ -n "$${remote_tags}" ]]; then \
-		echo "ERROR: archive tag already exists on origin:" >&2; \
-		echo "$${remote_tags}" >&2; \
-		exit 1; \
-	fi; \
-	has_assets=false; \
-	if git ls-remote --exit-code --heads origin blog-assets >/dev/null 2>&1; then \
-		git fetch --quiet --depth=1 origin blog-assets; \
-		if [[ -n "$$(git ls-tree --name-only FETCH_HEAD -- "$(name)")" ]]; then \
-			has_assets=true; \
-		fi; \
-	fi; \
+	created_refs_raw="$$(bash scripts/slug-reservation.sh record "$(name)")"; \
+	created_refs=(); \
+	while IFS= read -r ref; do \
+		[[ -n "$${ref}" ]] || continue; \
+		created_refs+=("$${ref}"); \
+	done <<< "$${created_refs_raw}"; \
 	echo "Archiving article: $(name)"; \
-	git tag -a "archive/$(name)" -m "archive: $(name)"; \
-	if [[ "$${has_assets}" == "true" ]]; then \
-		git tag -a "archive/$(name)-assets" FETCH_HEAD -m "archive: $(name) blog-assets"; \
-	else \
-		echo "Notice: no '$(name)/' assets on origin/blog-assets; skipping archive/$(name)-assets tag."; \
-	fi; \
 	git rm -r "$(name)"; \
 	git commit -m "chore: archive $(name) (see tag archive/$(name))"; \
-	git push origin main; \
-	git push origin "archive/$(name)"; \
-	if [[ "$${has_assets}" == "true" ]]; then \
-		git push origin "archive/$(name)-assets"; \
-	fi
+	git push --atomic origin main "$${created_refs[@]}"
 
 $(ARTICLES:%=%-clean): ## Clean a specific article
 	@echo "Cleaning article: $(@:%-clean=%)"

@@ -13,8 +13,10 @@ jobs with conditional branches:
 
 1. **Validate**: Checks workflow inputs (`article_name` is required whenever
    any override input is provided; empty inputs skip the run cleanly).
-2. **Detect**: Identifies the article type (Markdown or R Markdown) from
-   `article.md` or `article.Rmd` and extracts fallback `title` and `tags` from
+2. **Detect**: Validates the Slug via
+   [slug-reservation.sh](scripts/slug-reservation.sh) (fail-fast archive
+   check), identifies the article type (Markdown or R Markdown) from
+   `article.md` or `article.Rmd`, and extracts fallback `title` and `tags` from
    YAML front matter.
 3. **Build MD**: Runs when `type=md`, compiles Markdown to HTML with Pandoc
    (embedded base64 images via `--embed-resources`), and uploads the artefact.
@@ -49,7 +51,9 @@ graph LR
     %% Job: Detect
     subgraph DetectJob ["Job: Detect Type & Metadata"]
         direction LR
+        DetectSlug["Step: Verify Slug Not Archived"]
         DetectLogic{"Check Article File"}
+        DetectSlug --> DetectLogic
         DetectLogic -- "article.md" --> TypeMD["Output: type=md + Front Matter"]
         DetectLogic -- "article.Rmd" --> TypeRMD["Output: type=rmd + Front Matter"]
         DetectLogic -- "Not Found" --> DetectFail["Exit 1 (Fail)"]
@@ -122,7 +126,10 @@ markdown/
 │   └── banner.jpg            # Template banner image
 ├── docs/                     # Project docs (REQ-*, GLOSSARY.md)
 ├── scripts/
-│   └── publish-blogger.sh    # Native Blogger REST API v3 draft publisher
+│   ├── publish-blogger.sh    # Native Blogger REST API v3 draft publisher
+│   ├── slug-reservation.sh   # Shared archived-slug reservation checks
+│   └── tests/
+│       └── test-slug-reservation.sh  # Slug reservation integration tests
 ├── <article>/                # Article subfolder
 │   ├── article.md|.Rmd       # Main content
 │   ├── Makefile              # Article build rules (hard link to template)
@@ -156,6 +163,10 @@ make new-article name=my-rmd-article type=rmd
 ```
 
 This will create the folder structure with the necessary files and hard links.
+`make new-article` validates the Slug (lowercase kebab-case, no `-assets`
+suffix) and checks archive reservations via
+[slug-reservation.sh](scripts/slug-reservation.sh), allowing offline drafting
+with a warning while still enforcing local tag checks.
 
 ## Building Locally
 
@@ -299,7 +310,8 @@ them inside `article.html`:
   `https://raw.githubusercontent.com/<owner>/<repo>/blog-assets/<article>` and
   archives `public/article.html` plus `public/images/*`.
 - `publish` serialises runs under the `publish-blog-assets` concurrency group,
-  verifies the slug is not archived and passes
+  runs `slug-reservation.sh assert` in both `detect` (fail-fast) and `publish`
+  (authoritative pre-mutation guard), passes
   `scripts/publish-blogger.sh --preflight` before mutating `blog-assets`,
   replaces `<article>/images/` cleanly, and creates or updates the Draft Post.
 - Local builds without `IMAGE_BASE_URL` use relative `src="images/<file>"`
@@ -396,17 +408,20 @@ To retire completed Articles from `main` while preserving history and external
 `blog-assets` images, run `make archive` from a clean `main` branch. Archiving
 permanently reserves the Article slug (`make new-article` and `publish.yml`
 reject slugs with existing `archive/<article>` or `archive/<article>-assets`
-tags) and leaves `<article>/images/` intact on `blog-assets` so Live Posts
-continue rendering images cleanly:
+tags) via [slug-reservation.sh](scripts/slug-reservation.sh), and leaves
+`<article>/images/` intact on `blog-assets` so Live Posts continue rendering
+images cleanly:
 
 ```bash
 make archive name=<article>
 ```
 
-`make archive` checks that `HEAD` is on `main` with a clean working tree and no
-tag collisions, creates `archive/<article>` on `main` (plus
-`archive/<article>-assets` on `origin/blog-assets` if external images exist),
-deletes `<article>/` from `main`, and pushes both the commit and archive tags.
+`make archive` checks that `HEAD` is on `main` with a clean working tree,
+creates local archive reservation tags through
+[slug-reservation.sh](scripts/slug-reservation.sh) (`archive/<article>` on
+`main`, plus `archive/<article>-assets` when `<article>/` exists on
+`origin/blog-assets`), deletes `<article>/` from `main`, and atomically pushes
+`main` and the created tag refs together.
 
 Optionally export standalone read-only tarballs:
 
