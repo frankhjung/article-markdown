@@ -136,6 +136,8 @@ markdown/
 │   └── tests/
 │       ├── test-blogger-payload.sh   # Payload stage offline unit tests
 │       ├── test-blogger-plan.sh      # Publish-plan stage offline unit tests
+│       ├── test-rmd-payload.sh       # End-to-end Rmd render to payload test
+│       ├── test-rmd-pipeline.R       # R Markdown transform pipeline unit tests
 │       └── test-slug-reservation.sh  # Slug reservation integration tests
 ├── <article>/                # Article subfolder
 │   ├── article.md|.Rmd       # Main content
@@ -146,7 +148,7 @@ markdown/
 │   ├── images/               # Article images
 │   └── [public/]             # Build output for article HTML and PDF files
 └── .github/workflows/
-    ├── ci.yml                # Automated shell lint and offline test pipeline
+    ├── ci.yml                # Automated lint and offline test CI pipeline
     └── publish.yml           # Blogger publishing pipeline
 ```
 
@@ -325,10 +327,15 @@ directly:
 ```bash
 make check
 make test
+make test-shell
+make test-rmd-pipeline
+make test-rmd-roundtrip
 
-# Or run individual staged publisher unit tests directly
+# Or run individual stage tests directly
 bash scripts/tests/test-blogger-payload.sh
 bash scripts/tests/test-blogger-plan.sh
+Rscript scripts/tests/test-rmd-pipeline.R
+bash scripts/tests/test-rmd-payload.sh  # requires rmarkdown
 ```
 
 ### External R Markdown Images (`blog-assets`)
@@ -420,6 +427,8 @@ mmdc -i input.mmd -o output.png
   - also requires a Chrome browser installed
 - [Pandoc](https://pandoc.org/) — document conversion
 - [R Markdown](https://rmarkdown.rstudio.com/) — R document conversion
+- [xml2](https://xml2.r-lib.org/) (`libxml2-dev`) — DOM parsing and validation
+  for R Markdown HTML transforms
 - [XeLaTeX](https://tug.org/xetex/) — PDF generation (via TeX Live)
 
 ## My WordPuzzle Solver Implementations

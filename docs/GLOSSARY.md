@@ -39,9 +39,11 @@ transitions a Post to Live Post or Scheduled Post status.
 
 ## Effectful Stage
 
-A publisher module that is allowed to perform side effects such as OAuth token
-exchange, Blogger API reads, retries, and Draft Post writes. In this repository
-the effectful stage is `scripts/blogger/client.sh`.
+A publisher or rendering stage allowed to perform side effects such as OAuth
+token exchange, Blogger API reads and writes, `rmarkdown` rendering, image
+staging, and staged output commits to `public/`. In this repository, effectful
+stages live in `scripts/blogger/client.sh` and the render, stage, and commit
+steps of `files/make.R`.
 
 ## Labels
 
@@ -90,10 +92,10 @@ environment contracts without owning Blogger domain rules directly.
 
 ## Pure Stage
 
-A publisher module that must not perform network, OAuth, or `curl` side
-effects. Pure stages in this repository are `scripts/blogger/payload.sh`
-(payload extraction and validation) and `scripts/blogger/plan.sh` (Publish Plan
-decision logic).
+A module or pipeline stage that must not perform network, OAuth, `curl`, or
+external render side effects. Pure stages in this repository are
+`scripts/blogger/payload.sh`, `scripts/blogger/plan.sh`, and the in-memory
+`xml2` DOM transform and Validation Gate stages in `files/make.R`.
 
 ## Scheduled Post
 
@@ -118,3 +120,24 @@ The list of topical keywords declared in an Article's YAML front matter
 which Blogger Labels are populated.
 
 _Avoid_: front-matter labels
+
+## Transform Pipeline
+
+The ordered sequence of explicit stages in `files/make.R` that compiles an R
+Markdown Article into a validated Compiled Article and staged image assets:
+controlled HTML rendering, image staging, `xml2` DOM normalisation and
+image-source rewriting, final Validation Gate checks, and commit to `public/`.
+Distinct from the downstream Blogger publishing workflow.
+
+_Avoid_: post-processing script, render hack
+
+## Validation Gate
+
+The single fail-closed invariant check executed once on the final normalised
+HTML DOM and staged image set before committing a Compiled Article to
+`public/`. It verifies `title-block-header` structure, absence of
+`header-attrs.js`, rewritten local image `src` paths, and staged file presence.
+Publish-time script and URL scheme validation remains owned by
+`scripts/blogger/payload.sh`.
+
+_Avoid_: smoke check, partial check

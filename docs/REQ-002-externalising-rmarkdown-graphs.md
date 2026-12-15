@@ -34,8 +34,10 @@ files to a persistent HTTPS URL before posting `article.html` to Blogspot.
 > this document with native draft-only Blogger publishing
 > (`scripts/publish-blogger.sh`), adding archived-slug and `--preflight` checks
 > before mutating `blog-assets` and normalising `.Rmd` `<header>` delimiters in
-> [make.R](../files/make.R). See [GLOSSARY.md](GLOSSARY.md) for canonical domain
-> terminology.
+> [make.R](../files/make.R). [REQ-006](REQ-006-rmd-transform-pipeline.md)
+> subsequently supersedes the pure-base-R regex HTML post-processing note with
+> an `xml2` Transform Pipeline and single fail-closed Validation Gate. See
+> [GLOSSARY.md](GLOSSARY.md) for canonical domain terminology.
 
 ## Decisions and Non-Goals
 

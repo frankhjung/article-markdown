@@ -7,11 +7,11 @@ ARTICLES := $(patsubst %/Makefile,%,$(wildcard */Makefile))
 ARTICLE_TARGET := $(or $(output),default)
 SHELL    := /bin/bash
 SHELL_SCRIPTS := scripts/publish-blogger.sh scripts/slug-reservation.sh $(wildcard scripts/blogger/*.sh) $(wildcard scripts/tests/*.sh)
-SHELL_TESTS := $(sort $(wildcard scripts/tests/test-*.sh))
+SHELL_TESTS := $(filter-out scripts/tests/test-rmd-payload.sh,$(sort $(wildcard scripts/tests/test-*.sh)))
 
 .DELETE_ON_ERROR:
 
-.PHONY: archive check clean help image-annotate image-resize list-articles new-article test update-links $(ARTICLES) $(ARTICLES:%=%-clean)
+.PHONY: archive check clean help image-annotate image-resize list-articles new-article test test-rmd-pipeline test-rmd-roundtrip test-shell update-links $(ARTICLES) $(ARTICLES:%=%-clean)
 
 help: ## Show this help message
 	@echo Markdown Articles Pipeline
@@ -143,7 +143,7 @@ list-articles: ## List all articles
 
 clean: $(ARTICLES:%=%-clean) ## Clean all articles
 
-check: ## Lint and format-check shell scripts
+check: ## Lint shell scripts and R Markdown scripts
 	@set -euo pipefail; \
 	echo "Checking Bash syntax..."; \
 	bash -n $(SHELL_SCRIPTS); \
@@ -155,10 +155,21 @@ check: ## Lint and format-check shell scripts
 	else \
 		echo "Skipping shfmt (not installed)."; \
 	fi; \
-	echo "All shell checks passed."
+	Rscript -e 'if (requireNamespace("lintr", quietly = TRUE)) { lints <- c(lintr::lint("files/make.R"), lintr::lint("scripts/tests/test-rmd-pipeline.R")); if (length(lints) > 0) { print(lints); quit(status = 1) } } else cat("Skipping lintr (not installed).\n")'; \
+	echo "All checks passed."
 
-test: ## Run offline shell unit and integration tests
+test-shell: ## Run offline shell unit and integration tests
 	@set -euo pipefail; \
 	for test_script in $(SHELL_TESTS); do \
 		bash "$$test_script"; \
 	done
+
+test-rmd-pipeline: ## Run offline R Markdown pipeline unit tests
+	@set -euo pipefail; \
+	Rscript scripts/tests/test-rmd-pipeline.R
+
+test-rmd-roundtrip: ## Run R Markdown render to Blogger payload round-trip check
+	@set -euo pipefail; \
+	bash scripts/tests/test-rmd-payload.sh
+
+test: test-shell test-rmd-pipeline ## Run all offline tests

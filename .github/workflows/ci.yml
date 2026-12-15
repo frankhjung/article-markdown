@@ -5,11 +5,15 @@ on:
   push:
     paths:
       - "scripts/**"
+      - "files/make.R"
+      - "test-rmd/**"
       - ".github/workflows/**"
       - "Makefile"
   pull_request:
     paths:
       - "scripts/**"
+      - "files/make.R"
+      - "test-rmd/**"
       - ".github/workflows/**"
       - "Makefile"
   workflow_dispatch:
@@ -40,4 +44,32 @@ jobs:
 
       - name: run offline script tests
         shell: bash
-        run: make test
+        run: make test-shell
+
+  rmd-pipeline:
+    name: test R Markdown transform pipeline
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/frankhjung/gnur:4.6.2
+    steps:
+      - name: shallow checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: run R Markdown pipeline tests
+        shell: bash
+        run: make test-rmd-pipeline
+
+      - name: lint R Markdown scripts
+        shell: bash
+        run: >-
+          Rscript -e 'if (requireNamespace("lintr", quietly = TRUE)) {
+          lints <- c(lintr::lint("files/make.R"),
+          lintr::lint("scripts/tests/test-rmd-pipeline.R"));
+          if (length(lints) > 0) { print(lints); quit(status = 1) }
+          } else cat("Skipping lintr (not installed).\n")'
+
+      - name: run R Markdown payload round trip
+        shell: bash
+        run: make test-rmd-roundtrip
