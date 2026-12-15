@@ -376,13 +376,13 @@ and [refresh_token.md](docs/refresh_token.md) for setup instructions.
 
 The pipeline uses two Docker images for reproducible document compilation:
 
-### Pandoc (DockerHub)
+### Pandoc (GHCR)
 
 Used to build HTML articles from Markdown.
 
 ```bash
 # Pull image
-docker pull frankhjung/pandoc:3.11
+docker pull ghcr.io/frankhjung/pandoc:3.11
 ```
 
 ### GNUR (GHCR)

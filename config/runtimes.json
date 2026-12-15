@@ -1,4 +1,4 @@
 {
-  "pandoc": "frankhjung/pandoc:3.11",
+  "pandoc": "ghcr.io/frankhjung/pandoc:3.11",
   "gnur": "ghcr.io/frankhjung/gnur:4.6.2"
 }

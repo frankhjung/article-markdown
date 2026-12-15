@@ -70,8 +70,14 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: prepare public output directory
+        env:
+          ARTICLE_SLUG: ${{ needs.plan.outputs.slug }}
+        shell: bash
+        run: mkdir -p "${ARTICLE_SLUG}/public"
+
       - name: build html from md
-        uses: docker://frankhjung/pandoc:3.11
+        uses: docker://ghcr.io/frankhjung/pandoc:3.11
         with:
           args: make -B ${{ needs.plan.outputs.slug }}
 
@@ -111,6 +117,12 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 1
+
+      - name: prepare public output directory
+        env:
+          ARTICLE_SLUG: ${{ needs.plan.outputs.slug }}
+        shell: bash
+        run: mkdir -p "${ARTICLE_SLUG}/public"
 
       - name: build html from rmd
         uses: docker://ghcr.io/frankhjung/gnur:4.6.2

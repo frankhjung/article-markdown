@@ -40,12 +40,17 @@ class RuntimePolicyTests(unittest.TestCase):
 
     def test_parse_valid_policy(self) -> None:
         """Accept valid pandoc and gnur container references."""
-        raw = '{"pandoc": "frankhjung/pandoc:3.11", "gnur": "ghcr.io/frankhjung/gnur:4.6.2"}'
+        raw = json.dumps(
+            {
+                "pandoc": "ghcr.io/frankhjung/pandoc:3.11",
+                "gnur": "ghcr.io/frankhjung/gnur:4.6.2",
+            }
+        )
         policy = parse_runtime_policy(raw)
         self.assertEqual(
             policy,
             RuntimePolicy(
-                pandoc="frankhjung/pandoc:3.11",
+                pandoc="ghcr.io/frankhjung/pandoc:3.11",
                 gnur="ghcr.io/frankhjung/gnur:4.6.2",
             ),
         )
@@ -55,21 +60,24 @@ class RuntimePolicyTests(unittest.TestCase):
         invalid_payloads = [
             "[]",
             "not json",
-            json.dumps({"pandoc": "frankhjung/pandoc:3.11"}),
+            json.dumps({"pandoc": "ghcr.io/frankhjung/pandoc:3.11"}),
             json.dumps(
                 {
-                    "pandoc": "frankhjung/pandoc:3.11",
+                    "pandoc": "ghcr.io/frankhjung/pandoc:3.11",
                     "gnur": "ghcr.io/frankhjung/gnur:4.6.2",
                     "extra": "busybox:latest",
                 }
             ),
             json.dumps({"pandoc": " ", "gnur": "ghcr.io/frankhjung/gnur:4.6.2"}),
             json.dumps(
-                {"pandoc": "frankhjung/pandoc", "gnur": "ghcr.io/frankhjung/gnur:4.6.2"}
+                {
+                    "pandoc": "ghcr.io/frankhjung/pandoc",
+                    "gnur": "ghcr.io/frankhjung/gnur:4.6.2",
+                }
             ),
             json.dumps(
                 {
-                    "pandoc": "frankhjung/pandoc:",
+                    "pandoc": "ghcr.io/frankhjung/pandoc:",
                     "gnur": "ghcr.io/frankhjung/gnur:4.6.2",
                 }
             ),
@@ -162,7 +170,7 @@ class WorkflowPlanTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
         self.policy = RuntimePolicy(
-            pandoc="frankhjung/pandoc:3.11",
+            pandoc="ghcr.io/frankhjung/pandoc:3.11",
             gnur="ghcr.io/frankhjung/gnur:4.6.2",
         )
 
@@ -225,7 +233,7 @@ class WorkflowPlanTests(unittest.TestCase):
                 article_file=Path("demo-md/article.md"),
                 title="Demo MD",
                 labels=("linux", "bash"),
-                runtime_image="frankhjung/pandoc:3.11",
+                runtime_image="ghcr.io/frankhjung/pandoc:3.11",
             ),
         )
 
@@ -388,7 +396,7 @@ class WorkflowVersionParityTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.wf_dir = Path(self._tmp.name)
         self.policy = RuntimePolicy(
-            pandoc="frankhjung/pandoc:3.11",
+            pandoc="ghcr.io/frankhjung/pandoc:3.11",
             gnur="ghcr.io/frankhjung/gnur:4.6.2",
         )
 
@@ -404,7 +412,7 @@ jobs:
   build_md:
     runs-on: ubuntu-latest
     steps:
-      - uses: docker://frankhjung/pandoc:3.11
+      - uses: docker://ghcr.io/frankhjung/pandoc:3.11
   build_rmd:
     runs-on: ubuntu-latest
     steps:
@@ -439,7 +447,7 @@ name: publish
 jobs:
   build_md:
     steps:
-      - uses: docker://frankhjung/pandoc:3.1.11.1
+      - uses: docker://ghcr.io/frankhjung/pandoc:3.1.11.1
   extra:
     container: alpine:3.20
     steps:
@@ -481,7 +489,7 @@ class OutputFormattingAndCLITests(unittest.TestCase):
             (root / "runtimes.json").write_text(
                 json.dumps(
                     {
-                        "pandoc": "frankhjung/pandoc:3.11",
+                        "pandoc": "ghcr.io/frankhjung/pandoc:3.11",
                         "gnur": "ghcr.io/frankhjung/gnur:4.6.2",
                     }
                 ),

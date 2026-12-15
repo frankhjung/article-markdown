@@ -1,8 +1,8 @@
 ---
-title: "Test"
+title: "Test R Markdown"
 author: "[Frank Jung](https://www.linkedin.com/in/frankjung/)"
 date: "`r format(Sys.time(), format='%d %b %Y')`"
-tags: [test]
+tags: [test,rmarkdown]
 ---
 
 ```{r setup, include=FALSE, echo=FALSE, message=FALSE, warning=FALSE}
@@ -16,9 +16,13 @@ require(ggplot2)
 
 ![© Frank H Jung 2026](images/banner.jpg)
 
+## Introduction
+
+This is a test [RMarkdown](https://rmarkdown.rstudio.com/) article.
+
 ## Test Plot
 
-This is a simple test.
+Cars test plot:
 
 ```{r cars, echo=TRUE}
 summary(cars)

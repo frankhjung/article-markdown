@@ -1,17 +1,19 @@
 ---
-title: "Title Here"
+title: "Test Markdown"
 author: "[Frank Jung](https://www.linkedin.com/in/frankjung/)"
 date: 15 December 2026
-tags: [test]
+tags: [test,markdown]
 ---
 
 ![© Frank H Jung 2026](images/banner.jpg)
 
-## Content Here
+## Introduction
 
-This is a test article.
+This is a test plain [markdown](https://www.markdownguide.org/) article.
 
-> Update with your own content.
+>
+> Note: Add your own content ...
+>
 
 ## Code
 
