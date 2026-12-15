@@ -32,7 +32,10 @@ shared build logic for each article type.
 ### Root Makefile
 
 The root `Makefile` handles listing articles, triggering their specific builds,
-creating new articles, and updating links to common files.
+creating new articles, and updating links to common files. By default,
+`make <slug>` builds HTML (`public/article.html`), whereas
+`make <slug> output=pdf` (or `cd <slug> && make pdf`) renders PDF locally
+only.
 
 ### Article Makefile Templates
 
@@ -42,13 +45,16 @@ type.
 
 #### Markdown Template (`files/article_md.mk`)
 
-Used for articles using `article.md`. It employs Pandoc to generate HTML and
-PDF.
+Used for articles using `article.md`. It builds HTML (`public/article.html`)
+by default and generates local-only PDFs (`public/<article>.pdf`) via Pandoc
+with `xelatex` and `files/preamble.tex`.
 
 #### R Markdown Template (`files/article_rmd.mk`)
 
-Used for articles using `article.Rmd`. It employs R to render the content into
-HTML and PDF.
+Used for articles using `article.Rmd`. It builds HTML (`public/article.html`)
+by default and renders local-only PDFs (`public/<article>.pdf`) via
+`files/make.R` (`rmarkdown::pdf_document` with `pdflatex`, `fig_crop = FALSE`,
+and `files/preamble.tex`).
 
 ## Common Files
 
@@ -74,7 +80,9 @@ the article file using relative paths. Most articles include a banner image
 ## GitHub Pipeline
 
 The project uses a GitHub Actions [workflow](../.github/workflows/publish.yml)
-to build and publish articles to Blogger.
+to build and publish articles to Blogger. The workflow builds and publishes HTML
+artefacts only (`make -B <slug>`); PDF is strictly a local build option and is
+intentionally excluded from GitHub Actions.
 
 The pipeline is triggered manually via `workflow_dispatch` and takes the
 following parameters:

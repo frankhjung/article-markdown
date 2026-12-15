@@ -32,9 +32,10 @@ Policy verified fail-closed in CI.
 
 ### Immutable Build Artefact Contract
 
-- Build jobs (`build_md` and `build_rmd`) run `write-manifest` after `make -B`
-  to bundle `manifest.json` (`slug`, `article_type`, `title`, `labels`,
-  `has_images`) alongside `article.html` and optional `images/*`.
+- Build jobs (`build_md` and `build_rmd`) build HTML only (`make -B <slug>`,
+  producing `article.html`, never PDF) and run `write-manifest` to bundle
+  `manifest.json` (`slug`, `article_type`, `title`, `labels`, `has_images`)
+  alongside `article.html` and optional `images/*`.
 - The `publish` job runs `verify-manifest` before any remote mutation, checking
   manifest schema, expected slug, non-empty `article.html`, and strict
   `has_images` consistency with `images/`.
@@ -59,9 +60,12 @@ Policy verified fail-closed in CI.
   [test-publish-assets.sh](../scripts/tests/test-publish-assets.sh) (`make
   test-shell`), and `ruff` + `check-versions` in `make check` and
   [ci.yml](../.github/workflows/ci.yml).
-- **Explicit non-goals:** Replacing static `uses: docker://` workflow steps with
-  dynamic `docker run`, scanning historical completed REQs for older container
-  tags, Blogger publisher client hardening (tracked in
+- **Explicit non-goals:** Building or exposing PDF output in GitHub Actions
+  workflows ([publish.yml](../.github/workflows/publish.yml) and
+  [ci.yml](../.github/workflows/ci.yml)) — PDF rendering remains local-only —
+  replacing static `uses: docker://` workflow steps with dynamic `docker run`,
+  scanning historical completed REQs for older container tags, Blogger
+  publisher client hardening (tracked in
   [REQ-008](REQ-008-publisher-hardening-backlog.md)), and Makefile hard-link
   exclusions (tracked in [REQ-009](REQ-009-article-template-link-boundary.md)).
 

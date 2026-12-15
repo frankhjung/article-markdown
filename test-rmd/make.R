@@ -332,6 +332,51 @@ render_html <- function(source_file, output_file) {
   TRUE
 }
 
+# Move a rendered PDF into its final destination, supporting cross-device
+# paths.
+move_rendered_file <- function(source_path, dest_path) {
+  ensure_output_dir(dest_path)
+  src_norm <- normalizePath(source_path, mustWork = FALSE)
+  dst_norm <- normalizePath(dest_path, mustWork = FALSE)
+  if (identical(src_norm, dst_norm)) {
+    return(invisible(dest_path))
+  }
+  if (file.exists(dest_path)) {
+    unlink(dest_path)
+  }
+  if (!file.rename(source_path, dest_path)) {
+    if (!file.copy(source_path, dest_path, overwrite = TRUE)) {
+      stop("Could not commit rendered PDF to ", dest_path, call. = FALSE)
+    }
+    unlink(source_path)
+  }
+  invisible(dest_path)
+}
+
+# Compile an R Markdown source file to PDF in the source directory, then move.
+render_pdf <- function(source_file, output_file) {
+  if (!requireNamespace("rmarkdown", quietly = TRUE)) {
+    stop("rmarkdown is required for R Markdown rendering", call. = FALSE)
+  }
+  ensure_output_dir(output_file)
+  source_dir <- dirname(source_file)
+  temp_pdf <- tempfile("rmd-pdf-", tmpdir = source_dir, fileext = ".pdf")
+  on.exit(if (file.exists(temp_pdf)) unlink(temp_pdf), add = TRUE)
+
+  rendered_pdf <- rmarkdown::render(
+    source_file,
+    rmarkdown::pdf_document(
+      toc = TRUE,
+      toc_depth = 3,
+      fig_crop = FALSE,
+      includes = rmarkdown::includes(in_header = "files/preamble.tex")
+    ),
+    output_file = basename(temp_pdf)
+  )
+  move_rendered_file(rendered_pdf, output_file)
+  TRUE
+}
+
 if (sys.nframe() == 0L) {
   args <- commandArgs(trailingOnly = TRUE)
   if (length(args) != 2L) {
@@ -345,18 +390,7 @@ if (sys.nframe() == 0L) {
   if (endsWith(output_file, ".html")) {
     render_html(source_file, output_file)
   } else if (endsWith(output_file, ".pdf")) {
-    if (!requireNamespace("rmarkdown", quietly = TRUE)) {
-      stop("rmarkdown is required for R Markdown rendering", call. = FALSE)
-    }
-    rmarkdown::render(
-      source_file,
-      rmarkdown::pdf_document(
-        toc = TRUE,
-        toc_depth = 3,
-        includes = rmarkdown::includes(in_header = "files/preamble.tex")
-      ),
-      output_file = output_file
-    )
+    render_pdf(source_file, output_file)
   } else {
     stop("ERROR: output must end with .html or .pdf", call. = FALSE)
   }

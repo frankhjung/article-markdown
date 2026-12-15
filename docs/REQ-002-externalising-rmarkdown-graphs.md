@@ -84,7 +84,10 @@ files to a persistent HTTPS URL before posting `article.html` to Blogspot.
 - Running `make update-links` across older `.Rmd` folders (`lean4-proof`,
   `magnetic-monopoles`, `overlap-layout-consensus`).
 - Changing `make pdf` relative image path resolution in
-  [make.R](../files/make.R).
+  [make.R](../files/make.R) *(later superseded in
+  [REQ-006](REQ-006-rmd-transform-pipeline.md#follow-up-update-local-pdf-rendering),
+  where `render_pdf()` renders in the article directory before moving the PDF
+  to `public/`)*.
 
 ### Docker Image Assessment (`ghcr.io/frankhjung/gnur:4.5.2`)
 

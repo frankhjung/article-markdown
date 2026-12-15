@@ -102,8 +102,9 @@ and allowlisted `<img>` URL schemes) are enforced in a single place by
   [test-rmd-pipeline.R](../scripts/tests/test-rmd-pipeline.R) using base R
   assertions and `xml2` (zero `testthat` or `rmarkdown` dependency). Source
   [make.R](../files/make.R) directly to verify `IMAGE_BASE_URL` validation, DOM
-  transforms, R Markdown Validation Gate checks, image filename collisions, and
-  offline `xml2`-to-payload extraction.
+  transforms, R Markdown Validation Gate checks, image filename collisions,
+  offline `xml2`-to-payload extraction, and the `move_rendered_file()` PDF
+  commit helper (`test_move_rendered_file()`).
 - **Publisher round-trip compatibility:** Verify via
   [test-rmd-payload.sh](../scripts/tests/test-rmd-payload.sh) that full rendered
   and `xml2`-serialised HTML round-trips cleanly through
@@ -113,21 +114,29 @@ and allowlisted `<img>` URL schemes) are enforced in a single place by
   scripts and rewritten HTTPS image URLs while stripping
   `<header id="title-block-header">`.
 - **Makefile targets:** Split [Makefile](../Makefile) test targets into
-  `test-shell`, `test-rmd-pipeline`, and `test-rmd-roundtrip`, keeping
-  `test-rmd` available as an article build target. `make test` runs offline
-  `test-shell` and `test-rmd-pipeline` suites locally, while `make check` also
-  runs `lintr` on [make.R](../files/make.R) and
+  `test-shell`, `test-python`, `test-rmd-pipeline`, and `test-rmd-roundtrip`,
+  keeping `test-rmd` available as an article build target. `make test` runs the
+  lightweight offline suites (`test-shell`, `test-python`, and
+  `test-rmd-pipeline`) locally (base R plus `xml2` for R tests), while
+  `make check` also runs `lintr` on [make.R](../files/make.R) and
   [test-rmd-pipeline.R](../scripts/tests/test-rmd-pipeline.R) when installed.
+  `test-rmd-roundtrip` is intentionally excluded from `make test` (`SHELL_TESTS`
+  filters out [test-rmd-payload.sh](../scripts/tests/test-rmd-payload.sh))
+  because it runs a full end-to-end render of `test-rmd/article.Rmd` requiring
+  `rmarkdown`, `knitr`, `ggplot2`, `pandoc`, and `xml2`; it runs on demand
+  locally and in the containerised `rmd-pipeline` CI job.
 - **Continuous integration:** Update [ci.yml](../.github/workflows/ci.yml) so
-  the `ubuntu-latest` `scripts` job invokes `make test-shell`, and add an
-  `rmd-pipeline` job using `docker://ghcr.io/frankhjung/gnur:4.6.2` (triggered
-  on `files/make.R`, `scripts/tests/**`, `test-rmd/**`, `.github/workflows/**`,
-  and `Makefile`) to run `make test-rmd-pipeline`, `lintr`, and
+  the `ubuntu-latest` `scripts` job invokes `make test-shell` and
+  `make test-python`, and add an `rmd-pipeline` job using
+  `docker://ghcr.io/frankhjung/gnur:4.6.2` (triggered on `config/**`,
+  `scripts/**`, `files/make.R`, `test-rmd/**`, `.github/workflows/**`, and
+  `Makefile`) to run `make test-rmd-pipeline`, `lintr`, and
   `make test-rmd-roundtrip`.
 
 ### Explicit Non-Goals
 
-- Modifying PDF rendering (`pdf_document`) in [make.R](../files/make.R).
+- Modifying PDF rendering (`pdf_document`) in [make.R](../files/make.R)
+  *(later superseded by the local PDF rendering follow-up below)*.
 - Changing Markdown builds ([article_md.mk](../files/article_md.mk) or
   `build_md`).
 - Altering CLI arguments (`make.R <source.Rmd> <output.(html|pdf)>`), the
@@ -153,3 +162,35 @@ and allowlisted `<img>` URL schemes) are enforced in a single place by
   across the R Markdown to [payload.sh](../scripts/blogger/payload.sh) boundary.
 - Establishes `xml2` as an explicit runtime requirement alongside `rmarkdown` in
   `ghcr.io/frankhjung/gnur:4.6.2`.
+
+## Follow-up Update: Local PDF Rendering
+
+- **Local-only PDF scope:** HTML (`public/article.html`) remains the default
+  local target and the sole format built in
+  [publish.yml](../.github/workflows/publish.yml). PDF rendering
+  (`make <slug> output=pdf` or `cd <slug> && make pdf`) is strictly local-only
+  and is excluded from GitHub Actions workflows.
+- **Root cause fixed:** Passing `output_file = "public/<slug>.pdf"` directly
+  to `rmarkdown::render()` caused Pandoc and `pdflatex` to run inside
+  `public/`, breaking relative `images/banner.jpg` paths, while the default
+  `fig_crop = "auto"` emitted missing `magick` warnings on generated plots.
+- **Implementation in [make.R](../files/make.R):**
+  - `render_pdf(source_file, output_file)` compiles using
+    `rmarkdown::pdf_document` (`toc = TRUE`, `toc_depth = 3`,
+    `fig_crop = FALSE`, `includes` set to `files/preamble.tex`) into a
+    temporary PDF filename inside `dirname(source_file)` (omitting
+    `output_dir`) with `on.exit()` cleanup, so `knitr`, Pandoc, and `pdflatex`
+    resolve `images/*` and `files/preamble.tex` relative to the article
+    directory.
+  - `move_rendered_file(source_path, dest_path)` moves the finished PDF to
+    `output_file` (`public/<slug>.pdf`), creating parent directories, treating
+    identical source and destination paths as a no-op, overwriting existing
+    outputs, and falling back to `file.copy()` plus `unlink()` across
+    filesystems.
+  - Hard-linked via `make update-links` into active R Markdown folders
+    (`cheltenham-climate/make.R` and `test-rmd/make.R`).
+- **Verification:** `move_rendered_file()` is covered offline by
+  `test_move_rendered_file()` in
+  [test-rmd-pipeline.R](../scripts/tests/test-rmd-pipeline.R) (zero
+  `rmarkdown` dependency), alongside verified local PDF builds on
+  `cheltenham-climate` and `test-rmd`, `make check`, and `make test`.

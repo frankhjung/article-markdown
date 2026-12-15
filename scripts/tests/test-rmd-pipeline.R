@@ -204,7 +204,41 @@ test_offline_payload_roundtrip <- function() {
   cat("PASS: offline xml2 to payload.sh round-trip\n")
 }
 
+test_move_rendered_file <- function() {
+  work_dir <- tempfile("rmd-pdf-move-")
+  dir.create(work_dir, recursive = TRUE)
+  on.exit(unlink(work_dir, recursive = TRUE), add = TRUE)
+
+  src <- file.path(work_dir, "temp.pdf")
+  dst <- file.path(work_dir, "public", "article.pdf")
+  writeLines("pdf-v1", src)
+  pipeline$move_rendered_file(src, dst)
+  assert_true(
+    !file.exists(src) && file.exists(dst) &&
+      identical(readLines(dst, warn = FALSE), "pdf-v1"),
+    "move_rendered_file creates target dir and moves PDF"
+  )
+
+  src2 <- file.path(work_dir, "temp2.pdf")
+  writeLines("pdf-v2", src2)
+  pipeline$move_rendered_file(src2, dst)
+  assert_true(
+    !file.exists(src2) &&
+      identical(readLines(dst, warn = FALSE), "pdf-v2"),
+    "move_rendered_file overwrites existing PDF"
+  )
+
+  pipeline$move_rendered_file(dst, dst)
+  assert_true(
+    file.exists(dst) &&
+      identical(readLines(dst, warn = FALSE), "pdf-v2"),
+    "move_rendered_file is a no-op for identical paths"
+  )
+  cat("PASS: PDF move helper\n")
+}
+
 test_image_url_prefix()
 test_dom_transforms()
 test_validation_and_collisions()
 test_offline_payload_roundtrip()
+test_move_rendered_file()

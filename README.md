@@ -1,33 +1,205 @@
 # Markdown Articles
 
-A reusable project for writing and publishing Markdown (including R Markdown)
-articles to Blogger using GitHub Actions.
+A reusable project for writing, building, and publishing Markdown and R Markdown
+Articles to Google Blogger using GNU Make and GitHub Actions.
 
-Each subdirectory contains a single article with a Makefile, images, and
-supporting files.
+Each subdirectory holds one self-contained Article (manuscript, build rules,
+images, and optional supporting files) that shares common templates and tooling
+from the repository root. For canonical domain terms used throughout this
+document, see [docs/GLOSSARY.md](docs/GLOSSARY.md).
 
-## Pipeline Overview
+## How the Project Is Organised
 
-The publishing pipeline is automated using GitHub Actions and consists of five
-jobs with conditional branches:
+The repository separates **authoring** (per-Article folders), **compilation**
+(containerised Pandoc and R Markdown builds), and **publishing** (staged
+planning, asset sync, and Blogger REST API v3 upload). Across scripts and R
+build code, **Pure Stages** (validation, DOM transforms, manifest checks, and
+plan decisions) are isolated from **Effectful Stages** (rendering, Git pushes,
+OAuth exchanges, and Blogger API calls) so core logic is testable offline.
 
-1. **Validate**: Checks workflow inputs (`article_name` is required whenever
-   any override input is provided; empty inputs skip the run cleanly).
-2. **Detect**: Validates the Slug via
-   [slug-reservation.sh](scripts/slug-reservation.sh) (fail-fast archive
-   check), identifies the article type (Markdown or R Markdown) from
-   `article.md` or `article.Rmd`, and extracts fallback `title` and `tags` from
-   YAML front matter.
-3. **Build MD**: Runs when `type=md`, compiles Markdown to HTML with Pandoc
-   (embedded base64 images via `--embed-resources`), and uploads the artefact.
-4. **Build RMD**: Runs when `type=rmd`, compiles R Markdown to HTML with
-   inline CSS, normalised `<header id="title-block-header">` metadata, and
-   external `public/images/` files (rewritten to `IMAGE_BASE_URL` in CI), and
-   uploads the artefacts.
-5. **Publish**: Downloads the artefacts, verifies the slug is not archived,
-   runs `scripts/publish-blogger.sh --preflight`, pushes any `.Rmd` `images/*`
-   assets to the orphan `blog-assets` branch, and creates or updates a Draft
-   Post via the staged native Blogger REST API v3 publisher.
+| Component | Role | Function |
+| :--- | :--- | :--- |
+| [Makefile](Makefile) | Orchestration | Creates Articles, builds HTML/PDF, resizes/annotates images, archives Articles, and runs lint/test suites |
+| [config/runtimes.json](config/runtimes.json) | Runtime Policy | Single source of truth for pinned Pandoc and GNU R container tags verified against workflows |
+| [files/article_md.mk](files/article_md.mk) | MD Build Rules | Hard-linked into `.md` Articles; renders HTML via Pandoc (`--embed-resources`), PDF via XeLaTeX, and Mermaid PNGs |
+| [files/article_rmd.mk](files/article_rmd.mk) | Rmd Build Rules | Hard-linked into `.Rmd` Articles; delegates HTML and PDF builds to `make.R` and Mermaid rendering to `mmdc` |
+| [files/make.R](files/make.R) | Transform Pipeline | Compiles `.Rmd` via `rmarkdown`, stages static and `knitr` images, normalises DOM via `xml2`, and enforces the Validation Gate |
+| [scripts/publish_plan.py](scripts/publish_plan.py) | Pure Stage | Resolves the Build Plan from dispatch inputs and YAML front matter, writes/verifies `manifest.json`, and checks Runtime Policy drift |
+| [scripts/slug-reservation.sh](scripts/slug-reservation.sh) | Guard & Archival | Validates lowercase kebab-case Slugs, blocks reuse of archived Slugs, and records `archive/<slug>` tags |
+| [scripts/publish-assets.sh](scripts/publish-assets.sh) | Effectful Stage | Syncs staged `.Rmd` images into `<slug>/images/` on the orphan `blog-assets` Asset Branch without force-pushing |
+| [scripts/publish-blogger.sh](scripts/publish-blogger.sh) | Publisher Facade | Thin CLI orchestrating `payload.sh`, `plan.sh`, and `client.sh` for `--dry-run`, `--preflight`, and Draft Post upserts |
+| [scripts/blogger/payload.sh](scripts/blogger/payload.sh) | Pure Stage | Extracts the Post Payload (body minus styles/title header, plus HTTPS head scripts) and enforces the 1,000,000-byte limit |
+| [scripts/blogger/plan.sh](scripts/blogger/plan.sh) | Pure Stage | Computes a deterministic Publish Plan (`create`, `update`, or `abort`) from exact-title Blogger match records |
+| [scripts/blogger/client.sh](scripts/blogger/client.sh) | Effectful Stage | Exchanges OAuth 2.0 refresh tokens, scans paginated posts, retries HTTP 429/5xx, and sends Draft `POST`/`PATCH` calls |
+| [publish.yml](.github/workflows/publish.yml) | Publish Workflow | Four-job GitHub Actions pipeline (`plan`, `build_md`, `build_rmd`, `publish`) that publishes Draft Posts to Blogger |
+| [ci.yml](.github/workflows/ci.yml) | CI Workflow | Runs Bash, Python, Runtime Policy, and R Markdown lint and offline unit/round-trip tests on changes |
+
+## Building Articles: Component Diagrams
+
+Both Article types share the same root `make <slug>` entrypoint and produce a
+standalone `public/article.html` Compiled Article for local preview, but they
+differ in how images and DOM normalisation are handled.
+
+### Markdown Article Build
+
+Markdown Articles compile directly through Pandoc with `--embed-resources`,
+inlining [files/article.css](files/article.css) and base64-encoding local
+`images/*` into a single self-contained `public/article.html`.
+
+```mermaid
+flowchart LR
+    subgraph Sources ["Article Folder ({slug}/)"]
+        MD["article.md<br/>(YAML front matter + GFM)"]
+        Imgs["images/*<br/>(banner.jpg, diagrams)"]
+        MMD["files/*.mmd<br/>(optional Mermaid)"]
+        CSS["files/article.css<br/>(hard-linked)"]
+        Tex["files/preamble.tex<br/>(hard-linked)"]
+    end
+
+    subgraph Build ["Build Orchestration (Makefile -> files/article_md.mk)"]
+        MMDC["mmdc + puppeteer.json<br/>(make mermaid)"]
+        Date["update-date<br/>(sed front-matter date)"]
+        PandocHTML["Pandoc HTML5<br/>(--from=gfm --embed-resources<br/>--standalone --css)"]
+        PandocPDF["Pandoc + XeLaTeX<br/>(make pdf)"]
+    end
+
+    subgraph Outputs ["Generated Files ({slug}/public/)"]
+        HTML["public/article.html<br/>(standalone HTML, base64 images)"]
+        PDF["public/{slug}.pdf<br/>(optional PDF)"]
+    end
+
+    subgraph CIWrap ["CI Packaging (build_md in pandoc:3.11)"]
+        Manifest["scripts/publish_plan.py<br/>write-manifest"]
+        Artefact[/"Build Artefact:<br/>article.html + manifest.json"/]
+    end
+
+    MMD -.-> MMDC -.-> Imgs
+    MD --> Date --> PandocHTML
+    Imgs --> PandocHTML
+    CSS --> PandocHTML
+    PandocHTML --> HTML
+
+    MD -.-> PandocPDF
+    Tex -.-> PandocPDF
+    PandocPDF -.-> PDF
+
+    HTML --> Manifest --> Artefact
+```
+
+Key steps during `make <slug>` for a Markdown Article:
+
+1. Root [Makefile](Makefile) delegates to `<slug>/Makefile` (hard-linked to
+   [files/article_md.mk](files/article_md.mk)), running `update-date` followed
+   by the default `article.html` target.
+2. Pandoc converts GitHub-Flavoured Markdown (`article.md`) to standalone HTML5
+   with embedded CSS and base64-encoded images (`public/article.html`).
+3. Optional `make mermaid` renders `files/*.mmd` diagrams into `images/*.png`
+   before HTML generation; `make pdf` compiles `public/<slug>.pdf` via XeLaTeX.
+4. In GitHub Actions (`build_md`), compilation runs inside
+   `ghcr.io/frankhjung/pandoc:3.11`, after which
+   [scripts/publish_plan.py](scripts/publish_plan.py) writes
+   `public/manifest.json` so `article.html` and `manifest.json` are uploaded as
+   an immutable Build Artefact.
+
+### R Markdown Article Build
+
+R Markdown Articles often generate multiple `ggplot2` plots that would exceed
+Blogger's ~1 MB Post Payload ceiling if base64-encoded. Instead,
+[files/make.R](files/make.R) implements a staged Transform Pipeline that keeps
+images external in `public/images/` while inlining CSS and normalising the DOM
+with `xml2`.
+
+```mermaid
+flowchart LR
+    subgraph Sources ["Article Folder ({slug}/)"]
+        Rmd["article.Rmd<br/>(YAML + R chunks + maths)"]
+        Imgs["images/*<br/>(static banner/assets)"]
+        CSS["files/article.css<br/>(hard-linked)"]
+        Env["IMAGE_BASE_URL<br/>(optional CI env var)"]
+    end
+
+    subgraph MakeR ["Transform Pipeline (files/make.R via files/article_rmd.mk)"]
+        Render["1. Effectful Render<br/>rmarkdown::render<br/>(self_contained=FALSE,<br/>inline CSS, MathJax)"]
+        Stage["2. Image Staging<br/>stage_images()<br/>(static + knitr PNGs,<br/>collision check)"]
+        Transform["3. Pure DOM Transform<br/>transform_rmd_dom() via xml2<br/>(drop header-attrs.js,<br/>wrap title-block-header,<br/>rewrite img src)"]
+        Gate["4. Pure Validation Gate<br/>validate_rmd_dom()<br/>(single body/header,<br/>no local/missing imgs)"]
+        Commit["5. Atomic Commit<br/>rename staged files into public/"]
+    end
+
+    subgraph Outputs ["Generated Files ({slug}/public/)"]
+        HTML["public/article.html<br/>(inline CSS, external img src)"]
+        PubImgs["public/images/*<br/>(banner + knitr PNGs)"]
+    end
+
+    subgraph CIWrap ["CI Packaging (build_rmd in gnur:4.6.2)"]
+        Manifest["scripts/publish_plan.py<br/>write-manifest"]
+        Artefact[/"Build Artefact:<br/>article.html + manifest.json<br/>+ images/*"/]
+    end
+
+    Rmd --> Render
+    CSS --> Render
+    Render --> Stage
+    Imgs --> Stage
+    Stage --> Transform
+    Env --> Transform
+    Transform --> Gate --> Commit
+    Commit --> HTML
+    Commit --> PubImgs
+
+    HTML --> Manifest
+    PubImgs --> Manifest
+    Manifest --> Artefact
+```
+
+Key stages inside [files/make.R](files/make.R) when building `article.html`:
+
+1. **Controlled render (Effectful):** Renders `article.Rmd` inside a temporary
+   staging directory with `self_contained = FALSE`, inlined
+   [files/article.css](files/article.css), and Pandoc 3.11+ MathJax flags.
+2. **Image staging (Effectful):** Merges static `images/*` files and generated
+   `knitr` plots (`figure-html/*`) into `<stage>/images/`, aborting if any
+   filenames collide.
+3. **DOM normalisation (Pure):** Parses staged HTML with `xml2`, removes
+   `header-attrs.js`, wraps leading metadata headings inside
+   `<header id="title-block-header">`, and rewrites managed `<img>` sources to
+   relative `images/<file>` locally or `${IMAGE_BASE_URL}/images/<file>` in CI.
+4. **Validation Gate (Pure):** Fails closed unless the DOM has exactly one
+   `<body>` and one `title-block-header`, zero `header-attrs.js` scripts, zero
+   unrewritten local paths, and every managed image present on disk.
+5. **Atomic commit (Effectful):** Replaces `public/images/` and writes
+   `public/article.html` only after validation passes. Running `make pdf`
+   renders `public/<slug>.pdf` via `rmarkdown::pdf_document` with
+   [files/preamble.tex](files/preamble.tex).
+
+## Publishing Pipeline Overview
+
+The GitHub Actions workflow ([publish.yml](.github/workflows/publish.yml))
+automates planning, building, asset hosting, and Draft Post publication across
+four jobs:
+
+1. **Plan (`plan`)**: Calls `python3 scripts/publish_plan.py plan` to validate
+   dispatch inputs (skipping cleanly if all inputs are empty), validate the
+   Slug, detect `article.md` or `article.Rmd`, resolve fallback `title` and
+   `tags` from YAML front matter, and verify the Slug is not archived via
+   [scripts/slug-reservation.sh](scripts/slug-reservation.sh).
+2. **Build MD (`build_md`)**: Runs when `type=md`, builds HTML inside
+   `ghcr.io/frankhjung/pandoc:3.11`, writes `public/manifest.json` via
+   `scripts/publish_plan.py write-manifest`, and uploads the Build Artefact
+   (`article.html` and `manifest.json`).
+3. **Build RMD (`build_rmd`)**: Runs when `type=rmd`, builds HTML and external
+   `public/images/*` inside `ghcr.io/frankhjung/gnur:4.6.2` with
+   `IMAGE_BASE_URL` pointing to `blog-assets`, writes `public/manifest.json`,
+   and uploads the Build Artefact (`article.html`, `manifest.json`, and
+   `images/*`).
+4. **Publish (`publish`)**: Serialised under the `publish-blog-assets`
+   concurrency group. Downloads the Build Artefact, checks out repository
+   tooling, verifies `manifest.json` via
+   `scripts/publish_plan.py verify-manifest`, re-checks Slug reservation, runs
+   `scripts/publish-blogger.sh --preflight` before any remote write, syncs
+   `images/*` to `blog-assets` via
+   [scripts/publish-assets.sh](scripts/publish-assets.sh) when `has_images` is
+   `true`, and creates or updates the Draft Post via
+   [scripts/publish-blogger.sh](scripts/publish-blogger.sh).
 
 ```mermaid
 ---
@@ -35,69 +207,60 @@ config:
   look: handDrawn
 ---
 graph LR
-    %% Trigger
-    Start(("User Trigger<br/>(workflow_dispatch)")) --> ValidateJob
+    Start(("User Trigger<br/>(workflow_dispatch)")) --> PlanJob
 
-    %% Job: Validate
-    subgraph ValidateJob ["Job: Validate Inputs"]
+    subgraph PlanJob ["Job: Plan (plan)"]
         direction LR
-        InputLogic{"Check Inputs:<br/>Name & Overrides"}
+        ResolvePlan["publish_plan.py plan<br/>(Validate Inputs, Detect Type,<br/>Parse YAML Front Matter)"]
+        PlanDecision{"Build Plan"}
+        SlugFast["slug-reservation.sh assert<br/>(Fail-Fast Check)"]
 
-        InputLogic -- "All Empty" --> OutputSkip["Output: build=false"]
-        InputLogic -- "Missing Name" --> ExitFail["Exit 1 (Fail)"]
-        InputLogic -- "Name Provided" --> OutputBuild["Output: build=true"]
+        ResolvePlan --> PlanDecision
+        PlanDecision -- "All Empty" --> OutputSkip["build=false"]
+        PlanDecision -- "Invalid" --> PlanFail["Exit 1 (Fail)"]
+        PlanDecision -- "md / rmd" --> SlugFast
     end
 
-    %% Job: Detect
-    subgraph DetectJob ["Job: Detect Type & Metadata"]
-        direction LR
-        DetectSlug["Step: Verify Slug Not Archived"]
-        DetectLogic{"Check Article File"}
-        DetectSlug --> DetectLogic
-        DetectLogic -- "article.md" --> TypeMD["Output: type=md + Front Matter"]
-        DetectLogic -- "article.Rmd" --> TypeRMD["Output: type=rmd + Front Matter"]
-        DetectLogic -- "Not Found" --> DetectFail["Exit 1 (Fail)"]
-    end
-
-    %% Conditional Logic between Jobs
     OutputSkip -.-> EndSkip([End: Skipped])
-    ExitFail --> EndFail([End: Failed])
-    OutputBuild ==>|build=true| DetectJob
-    DetectFail --> EndFail
+    PlanFail --> EndFail([End: Failed])
 
-    %% Job: Build MD
-    subgraph BuildMDJob ["Job: Build MD"]
+    subgraph BuildMDJob ["Job: Build MD (build_md)"]
         direction LR
-        StepPandoc["Step: Build (Pandoc)"] --> StepUploadMD[/"Step: Upload Artefact"/]
+        StepPandoc["make -B {slug}<br/>(pandoc:3.11)"]
+        StepManMD["publish_plan.py<br/>write-manifest"]
+        StepUploadMD[/"Upload Build Artefact<br/>(article.html, manifest.json)"/]
+
+        StepPandoc --> StepManMD --> StepUploadMD
     end
 
-    %% Job: Build RMD
-    subgraph BuildRMDJob ["Job: Build RMD"]
+    subgraph BuildRMDJob ["Job: Build RMD (build_rmd)"]
         direction LR
-        StepGNUR["Step: Build (GNUR + IMAGE_BASE_URL)"] --> StepUploadRMD[/"Step: Upload HTML & Images"/]
+        StepGNUR["make -B {slug}<br/>(gnur:4.6.2 + IMAGE_BASE_URL)"]
+        StepManRMD["publish_plan.py<br/>write-manifest"]
+        StepUploadRMD[/"Upload Build Artefact<br/>(article.html, manifest.json, images/*)"/]
+
+        StepGNUR --> StepManRMD --> StepUploadRMD
     end
 
-    TypeMD ==>|type=md| BuildMDJob
-    TypeRMD ==>|type=rmd| BuildRMDJob
+    SlugFast ==>|type=md| BuildMDJob
+    SlugFast ==>|type=rmd| BuildRMDJob
 
-    %% Job: Publish
-    subgraph PublishJob ["Job: Publish Draft"]
+    subgraph PublishJob ["Job: Publish Draft (publish)"]
         direction LR
-        StepDownload[/"Step: Download Artefacts"/]
-        StepSlug["Step: Check Slug Not Archived"]
-        StepPreflight["Step: Pre-flight (Payload & Blogger)"]
-        StepAssets["Step: Push blog-assets (if images)"]
-        StepBlogger["Step: Publish Draft (publish-blogger.sh)"]
+        StepDownload[/"Download Build Artefact"/]
+        StepVerify["publish_plan.py<br/>verify-manifest"]
+        StepSlug["slug-reservation.sh assert<br/>(Authoritative Guard)"]
+        StepPreflight["publish-blogger.sh<br/>--preflight"]
+        StepAssets["publish-assets.sh<br/>(if has_images=true)"]
+        StepBlogger["publish-blogger.sh<br/>(Upsert Draft Post)"]
 
-        StepDownload --> StepSlug --> StepPreflight --> StepAssets --> StepBlogger
+        StepDownload --> StepVerify --> StepSlug --> StepPreflight --> StepAssets --> StepBlogger
     end
 
-    %% End State
     StepUploadMD ==>|build_md success| StepDownload
     StepUploadRMD ==>|build_rmd success| StepDownload
-    StepBlogger --> EndSuccess((End: Success))
+    StepBlogger --> EndSuccess((End: Draft Ready))
 
-    %% Styling
     classDef green fill:#e1f5fe,stroke:#01579b,stroke-width:2px;
     classDef red fill:#ffebee,stroke:#b71c1c,stroke-width:2px;
     classDef yellow fill:#fffde7,stroke:#fbc02d,stroke-width:2px;
@@ -111,54 +274,62 @@ graph LR
 
 ```text
 markdown/
-├── LICENSE                   # Project license
-├── Makefile                  # Top level build rules
-├── files/                    # Shared resources
-│   ├── article.css           # HTML styling
-│   ├── article.md            # Template Markdown content
-│   ├── article.Rmd           # Template R Markdown content
-│   ├── article_md.mk         # Template Markdown build rules
-│   ├── article_rmd.mk        # Template R Markdown build rules
-│   ├── make.R                # R script for rendering Rmd
-│   ├── preamble.tex          # PDF preamble
-│   ├── puppeteer.json        # Puppeteer config for Mermaid CLI
-│   └── theme.xml             # Blogger template XML
-├── images/                   # Shared images (if used)
-│   └── banner.jpg            # Template banner image
-├── docs/                     # Project docs (REQ-*, GLOSSARY.md)
+├── LICENSE                        # Project license
+├── Makefile                       # Root build, scaffolding, archival, and test rules
+├── config/
+│   └── runtimes.json              # Authoritative Runtime Policy container tags
+├── files/                         # Shared resources (hard-linked into Articles)
+│   ├── article.css                # HTML styling for local Compiled Articles
+│   ├── article.md                 # Template Markdown manuscript
+│   ├── article.Rmd                # Template R Markdown manuscript
+│   ├── article_md.mk              # Template Markdown build rules
+│   ├── article_rmd.mk             # Template R Markdown build rules
+│   ├── make.R                     # Staged R Markdown Transform Pipeline
+│   ├── preamble.tex               # LaTeX PDF preamble
+│   ├── puppeteer.json             # Puppeteer config for Mermaid CLI
+│   └── theme.xml                  # Blogger template XML
+├── images/                        # Shared template assets
+│   └── banner.jpg                 # Default banner image
+├── docs/                          # Requirements (REQ-*), GLOSSARY.md, guides
 ├── scripts/
 │   ├── blogger/
-│   │   ├── payload.sh        # Pure payload extraction/validation/build stage
-│   │   ├── plan.sh           # Pure publish-plan decision stage
-│   │   └── client.sh         # Effectful OAuth/Blogger execution stage
-│   ├── publish-blogger.sh    # Thin CLI facade over staged publisher modules
-│   ├── slug-reservation.sh   # Shared archived-slug reservation checks
+│   │   ├── payload.sh             # Pure Post Payload extraction and validation
+│   │   ├── plan.sh                # Pure Publish Plan decision logic
+│   │   └── client.sh              # Effectful OAuth/Blogger REST API v3 client
+│   ├── publish_plan.py            # Pure Build Plan, manifest, and Runtime Policy CLI
+│   ├── publish-assets.sh          # Effectful blog-assets Asset Branch sync script
+│   ├── publish-blogger.sh         # Thin Publisher Facade CLI
+│   ├── slug-reservation.sh        # Shared Slug validation and archive tag guard
 │   └── tests/
-│       ├── test-blogger-payload.sh   # Payload stage offline unit tests
-│       ├── test-blogger-plan.sh      # Publish-plan stage offline unit tests
-│       ├── test-rmd-payload.sh       # End-to-end Rmd render to payload test
-│       ├── test-rmd-pipeline.R       # R Markdown transform pipeline unit tests
-│       └── test-slug-reservation.sh  # Slug reservation integration tests
-├── <article>/                # Article subfolder
-│   ├── article.md|.Rmd       # Main content
-│   ├── Makefile              # Article build rules (hard link to template)
-│   ├── make.R                # [IF Rmd] R script for rendering
-│   ├── docs/                 # [OPTIONAL] Supporting documents for article
-│   ├── files/                # Hard links to shared files
-│   ├── images/               # Article images
-│   └── [public/]             # Build output for article HTML and PDF files
+│       ├── test_publish_plan.py       # Build Plan, manifest, and version checks
+│       ├── test-blogger-payload.sh    # Payload stage offline unit tests
+│       ├── test-blogger-plan.sh       # Publish Plan stage offline unit tests
+│       ├── test-publish-assets.sh     # Asset Branch sync integration tests
+│       ├── test-rmd-payload.sh        # End-to-end Rmd render to payload test
+│       ├── test-rmd-pipeline.R        # R Markdown Transform Pipeline unit tests
+│       └── test-slug-reservation.sh   # Slug reservation integration tests
+├── <article>/                     # Self-contained Article subfolder (<slug>/)
+│   ├── article.md|.Rmd            # Main manuscript with YAML front matter
+│   ├── Makefile                   # Hard link to article_md.mk or article_rmd.mk
+│   ├── make.R                     # [IF Rmd] Hard link to files/make.R
+│   ├── docs/                      # [OPTIONAL] Supporting documents
+│   ├── files/                     # Hard links to shared files/ resources
+│   ├── images/                    # Article images and rendered diagrams
+│   └── [public/]                  # Generated HTML, images/, manifest.json, PDF
 └── .github/workflows/
-    ├── ci.yml                # Automated lint and offline test CI pipeline
-    └── publish.yml           # Blogger publishing pipeline
+    ├── ci.yml                     # Automated lint and offline test CI pipeline
+    └── publish.yml                # Blogger Draft Post publishing pipeline
 ```
 
 The `<article>/public/` folder is generated by the build process and contains
-the final HTML and PDF outputs for that article. It gets removed on `make clean`
-or `make <article>-clean`.
+the Compiled Article (`article.html`), optional staged `images/`, CI
+`manifest.json`, and optional PDF output. It is removed by `make clean` or
+`make <article>-clean`.
 
 ## Creating a New Article
 
-Use the `new-article` Makefile target to automate the folder creation:
+Use the `new-article` Makefile target to scaffold a new Article folder and
+switch to a matching Git branch:
 
 ### Create a Markdown Article
 
@@ -172,21 +343,27 @@ make new-article name=my-article
 make new-article name=my-rmd-article type=rmd
 ```
 
-This will create the folder structure with the necessary files and hard links.
 `make new-article` validates the Slug (lowercase kebab-case, no `-assets`
 suffix) and checks archive reservations via
-[slug-reservation.sh](scripts/slug-reservation.sh), allowing offline drafting
-with a warning while still enforcing local tag checks.
+[scripts/slug-reservation.sh](scripts/slug-reservation.sh), allowing offline
+drafting with a warning while still enforcing local tag checks.
 
 ## Building Locally
 
-Build a specific article (HTML only):
+HTML is the default output target for both Markdown (`.md`) and R Markdown
+(`.Rmd`) Articles. PDF rendering is also supported locally, whereas the GitHub
+Actions workflow ([publish.yml](.github/workflows/publish.yml)) builds HTML
+only.
+
+### Building HTML (Default)
+
+Build a specific Article to HTML from the repository root:
 
 ```bash
 make consciousness
 ```
 
-Or build directly in the article folder:
+Or build directly inside the Article folder:
 
 ```bash
 cd consciousness
@@ -196,33 +373,57 @@ make
 
 This generates:
 
-- `public/article.html` — standalone HTML article (for R Markdown builds, CSS is
-  inlined while charts and static images are written to `public/images/`)
+- `public/article.html` — standalone Compiled Article for offline browser
+  preview (Markdown embeds images as base64; R Markdown inlines CSS and links
+  external files in `public/images/`)
 - `public/images/` — generated `knitr` PNG plots and staged `images/*` assets
   for R Markdown HTML builds
 
 Set `IMAGE_BASE_URL` before running `make` to rewrite R Markdown `<img src>`
-paths to a hosted prefix (`${IMAGE_BASE_URL}/images/<file>`) instead of
+paths to a hosted HTTPS prefix (`${IMAGE_BASE_URL}/images/<file>`) instead of
 relative `images/<file>`.
 
-To also build a PDF version:
+### Building PDF (Local Only)
+
+PDF output is intended for local reading and archival only; it is not built or
+uploaded by the GitHub Actions publishing pipeline.
+
+Render an Article to PDF from the repository root (also runs `update-date` on
+Markdown Articles):
+
+```bash
+make consciousness output=pdf
+```
+
+Or render directly inside the Article folder (skips `update-date`):
 
 ```bash
 cd consciousness
 make pdf
 ```
 
-This generates:
+Both commands work for Markdown (`.md`) and R Markdown (`.Rmd`) Articles and
+write `<article>/public/<article>.pdf` (for example,
+`consciousness/public/consciousness.pdf`):
 
-- `public/consciousness.pdf` — PDF article
+- **Markdown (`.md`):** Rendered via `pandoc` with `--pdf-engine=xelatex`,
+  `--toc`, and [files/preamble.tex](files/preamble.tex). Requires local
+  `pandoc` and `xelatex` (TeX Live).
+- **R Markdown (`.Rmd`):** Rendered via [files/make.R](files/make.R) using
+  `rmarkdown::pdf_document` (`toc = TRUE`, `toc_depth = 3`,
+  `fig_crop = FALSE`) with [files/preamble.tex](files/preamble.tex) and
+  `pdflatex`. Requires local GNU R with `rmarkdown` (plus Article packages
+  such as `ggplot2`) and `pdflatex` (TeX Live).
 
-Update shared file hard links for all articles:
+### Updating Shared Links and Cleaning
+
+Update shared file hard links across all active Articles:
 
 ```bash
 make update-links
 ```
 
-Clean build artefacts:
+Clean generated files:
 
 ```bash
 make consciousness-clean
@@ -232,15 +433,15 @@ make clean  # cleans all articles' generated public folders
 
 ## Blog Images
 
-Images for the blog post should be placed in the article's `images/` folder.
+Place images for an Article in `<article>/images/`.
 
 ### Convert and Annotate
 
-Blogger enforces a practical ~1 MB limit on Post Payloads. Markdown builds embed
-images inline as base64, so compress banners locally with `make image-resize`
-first, then apply author and copyright EXIF metadata with `make image-annotate`
-(stripping metadata during resize prevents EXIF bloat from surviving, while
-annotating afterwards preserves copyright attribution):
+Blogger enforces a practical ~1 MB limit on Post Payloads. Because Markdown
+builds embed images inline as base64, compress banners locally with
+`make image-resize` first, then apply author and copyright EXIF metadata with
+`make image-annotate` (stripping metadata during resize removes EXIF bloat,
+while annotating afterwards preserves attribution):
 
 ```bash
 make image-resize image=antibiotics/images/banner.png
@@ -263,14 +464,16 @@ exiftool banner.jpg
 
 ## Publishing to Blogger
 
-The GitHub Actions [workflow](.github/workflows/publish.yml) publishes Articles
-to Google Blogger as **Draft Posts** only via
-[publish-blogger.sh](scripts/publish-blogger.sh). Automated publishing never
-publishes a Post live and aborts if a matching Live Post or Scheduled Post (or
-duplicate Draft Post) already exists; review and publish Draft Posts manually
-in the Blogger UI. It employs conditional validation for inputs:
+The GitHub Actions workflow ([publish.yml](.github/workflows/publish.yml))
+publishes Articles to Google Blogger as **Draft Posts** only via
+[scripts/publish-blogger.sh](scripts/publish-blogger.sh). Automated publishing
+never publishes a Post live and aborts if a matching Live Post, Scheduled Post,
+or duplicate Draft Post already exists; review and publish Draft Posts manually
+in the Blogger UI.
 
-- **All inputs empty**: The workflow exits successfully and skips the build.
+Input handling in the `plan` job (`scripts/publish_plan.py plan`):
+
+- **All inputs empty**: Emits `build=false` and skips the workflow cleanly.
 - **Override without `article_name`**: Fails validation.
 - **`article_name` provided**: Resolves `title` and `tags` from YAML front
   matter unless overridden by optional `article_title` or `article_labels`.
@@ -289,19 +492,20 @@ in the Blogger UI. It employs conditional validation for inputs:
 
 ### Local Testing and Post Payloads
 
-Both `.md` (embedded base64 images via `--embed-resources`) and `.Rmd`
-(external `blog-assets` images) builds produce a standalone
-`public/article.html` Compiled Article for local review. When publishing,
-`scripts/publish-blogger.sh` orchestrates three staged modules:
+When publishing, [scripts/publish-blogger.sh](scripts/publish-blogger.sh)
+orchestrates three staged modules:
 
-- `scripts/blogger/payload.sh` (pure): strips embedded `<style>` blocks and
-  duplicate `<header id="title-block-header">` metadata, keeps external HTTPS
-  `<head>` scripts plus `<body>` content, validates tag `src` constraints, and
-  enforces the `1,000,000`-byte Post Payload limit
-- `scripts/blogger/plan.sh` (pure): converts exact-title match records into a
-  deterministic Publish Plan (`create`, `update`, or `abort`)
-- `scripts/blogger/client.sh` (effectful): handles OAuth exchange, paginated
-  title scans, bounded retries, and Draft `POST`/`PATCH` calls
+- [scripts/blogger/payload.sh](scripts/blogger/payload.sh) (Pure Stage): strips
+  embedded `<style>` blocks and duplicate `<header id="title-block-header">`
+  metadata, retains external HTTPS `<head>` scripts plus `<body>` content,
+  validates tag `src` constraints, and enforces the `1,000,000`-byte Post
+  Payload limit
+- [scripts/blogger/plan.sh](scripts/blogger/plan.sh) (Pure Stage): converts
+  exact-title match records into a deterministic Publish Plan (`create`,
+  `update`, or `abort`)
+- [scripts/blogger/client.sh](scripts/blogger/client.sh) (Effectful Stage):
+  handles OAuth 2.0 token exchange, paginated title scans, bounded HTTP 429/5xx
+  retries, and Draft `POST`/`PATCH` requests
 
 The final request body always sends an explicit `"labels": [...]` JSON array:
 
@@ -319,39 +523,23 @@ scripts/publish-blogger.sh --preflight \
   --labels "test"
 ```
 
-### Offline Stage Tests
-
-Run shell lint/format checks and offline unit/integration tests via Make or
-directly:
-
-```bash
-make check
-make test
-make test-shell
-make test-rmd-pipeline
-make test-rmd-roundtrip
-
-# Or run individual stage tests directly
-bash scripts/tests/test-blogger-payload.sh
-bash scripts/tests/test-blogger-plan.sh
-Rscript scripts/tests/test-rmd-pipeline.R
-bash scripts/tests/test-rmd-payload.sh  # requires rmarkdown
-```
-
 ### External R Markdown Images (`blog-assets`)
 
-R Markdown builds keep charts and banners external instead of base64-encoding
-them inside `article.html`:
+R Markdown builds keep charts and banners external on the orphan `blog-assets`
+Asset Branch instead of base64-encoding them inside `article.html`:
 
 - `build_rmd` sets `IMAGE_BASE_URL` to
-  `https://raw.githubusercontent.com/<owner>/<repo>/blog-assets/<article>` and
-  archives `public/article.html` plus `public/images/*`.
-- `publish` serialises runs under the `publish-blog-assets` concurrency group,
-  runs `slug-reservation.sh assert` in both `detect` (fail-fast) and `publish`
-  (authoritative pre-mutation guard), passes
+  `https://raw.githubusercontent.com/<owner>/<repo>/blog-assets/<slug>` and
+  bundles `article.html`, `manifest.json`, and `images/*` into the Build
+  Artefact.
+- `publish` serialises runs under `publish-blog-assets`, verifies
+  `manifest.json` via `scripts/publish_plan.py verify-manifest`, re-checks Slug
+  reservation via `scripts/slug-reservation.sh assert`, passes
   `scripts/publish-blogger.sh --preflight` before mutating `blog-assets`,
-  replaces `<article>/images/` cleanly, and creates or updates the Draft Post.
-- Local builds without `IMAGE_BASE_URL` use relative `src="images/<file>"`
+  replaces `<slug>/images/` cleanly via
+  [scripts/publish-assets.sh](scripts/publish-assets.sh), and creates or
+  updates the Draft Post.
+- Local builds without `IMAGE_BASE_URL` keep relative `src="images/<file>"`
   paths so `public/article.html` opens offline from `public/images/`.
 
 ### Required Secrets
@@ -368,43 +556,70 @@ also accept unprefixed `BLOG_ID`, `CLIENT_ID`, `CLIENT_SECRET`, and
 | `BLOGGER_CLIENT_SECRET` | Google OAuth Client Secret                     |
 | `BLOGGER_REFRESH_TOKEN` | Long-term token for non-interactive API access |
 
-See
-[Blogger API documentation](https://developers.google.com/blogger/docs/3.0/using)
-and [refresh_token.md](docs/refresh_token.md) for setup instructions.
+See [Blogger API docs](https://developers.google.com/blogger/docs/3.0/using)
+and [docs/refresh_token.md](docs/refresh_token.md) for setup instructions.
+
+## Quality Checks and Offline Tests
+
+The CI workflow ([ci.yml](.github/workflows/ci.yml)) runs automatically on
+pushes and pull requests touching `config/`, `scripts/`, `files/make.R`,
+`test-rmd/`, `.github/workflows/`, or `Makefile`. Run the same checks locally:
+
+```bash
+make check              # Bash syntax, ShellCheck, shfmt, Python/ruff,
+                        # Runtime Policy drift check, and R lintr
+make test               # Runs test-shell, test-python, and test-rmd-pipeline
+make test-shell         # Offline Bash unit and integration tests
+make test-python        # Offline Python Build Plan and manifest tests
+make test-rmd-pipeline  # Offline R Markdown Transform Pipeline unit tests
+make test-rmd-roundtrip # End-to-end Rmd render to Post Payload check
+```
+
+Individual test suites can also be run directly:
+
+```bash
+bash scripts/tests/test-blogger-payload.sh
+bash scripts/tests/test-blogger-plan.sh
+bash scripts/tests/test-publish-assets.sh
+bash scripts/tests/test-slug-reservation.sh
+python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
+Rscript scripts/tests/test-rmd-pipeline.R
+bash scripts/tests/test-rmd-payload.sh  # requires rmarkdown and xml2
+```
 
 ## Docker Images
 
-The pipeline uses two Docker images for reproducible document compilation:
+Build and CI container images are pinned in the Runtime Policy
+([config/runtimes.json](config/runtimes.json)) and verified against workflows by
+`python3 scripts/publish_plan.py check-versions`:
 
 ### Pandoc (GHCR)
 
-Used to build HTML articles from Markdown.
+Used to build HTML Articles from Markdown:
 
 ```bash
-# Pull image
 docker pull ghcr.io/frankhjung/pandoc:3.11
 ```
 
 ### GNUR (GHCR)
 
-Used to build HTML articles from R Markdown.
+Used to build HTML Articles from R Markdown and run R Markdown CI tests:
 
 ```bash
-# Pull image
 docker pull ghcr.io/frankhjung/gnur:4.6.2
 ```
 
 ## Mermaid Diagrams
 
-Mermaid diagrams can be included in an article.
+Mermaid diagrams can be included in an Article (`files/*.mmd`) and rendered to
+`images/*.png` via `make mermaid`.
 
 ### Install
 
-To use the Mermaid CLI tool, install
+Install
 [mermaid-js/mermaid-cli](https://www.npmjs.com/package/@mermaid-js/mermaid-cli):
 
 ```bash
-# Install mermaid-cli globally via npm
 npm install -g @mermaid-js/mermaid-cli
 ```
 
@@ -419,35 +634,33 @@ mmdc -i input.mmd -o output.png
 
 - [Blogger API](https://developers.google.com/blogger/docs/3.0/using) —
   publishing platform
+- `curl` and `jq` — HTTP client and JSON processing for
+  `scripts/publish-blogger.sh`
+- [ExifTool](https://exiftool.org/) and
+  [ImageMagick](https://imagemagick.org/) — local image resizing and copyright
+  EXIF tagging (`make image-resize`, `make image-annotate`)
 - [GitHub Actions](https://github.com/features/actions) — workflow automation
-- [GNU Make](https://www.gnu.org/software/make/) — build tool
+- [GNU Make](https://www.gnu.org/software/make/) — build orchestration
 - [Mermaid CLI](https://www.npmjs.com/package/@mermaid-js/mermaid-cli) — Mermaid
-  diagram conversion
-  - also requires `librsvg2-bin` for rendering PDFs
-  - also requires a Chrome browser installed
-- [Pandoc](https://pandoc.org/) — document conversion
-- [R Markdown](https://rmarkdown.rstudio.com/) — R document conversion
-- [xml2](https://xml2.r-lib.org/) (`libxml2-dev`) — DOM parsing and validation
-  for R Markdown HTML transforms
-- [XeLaTeX](https://tug.org/xetex/) — PDF generation (via TeX Live)
-
-## My WordPuzzle Solver Implementations
-
-- [Clojure](https://github.com/frankhjung/clojure-wordpuzzle)
-- [Flutter](https://github.com/frankhjung/haskell-wordpuzzle)
-- [Go](https://github.com/frankhjung/go-wordpuzzle)
-- [Haskell](https://github.com/frankhjung/haskell-wordpuzzle)
-- [Java](https://github.com/frankhjung/java-wordpuzzle)
-- [Kotlin](https://github.com/frankhjung/kotlin-wordpuzzle)
-- [Python](https://github.com/frankhjung/python-wordpuzzle)
+  diagram conversion (also requires `librsvg2-bin` for PDFs and Chrome)
+- [Pandoc](https://pandoc.org/) — Markdown document conversion
+- [Python 3](https://www.python.org/) with `PyYAML` — Build Plan resolution,
+  manifest handling, and Runtime Policy checks (`scripts/publish_plan.py`)
+- [R Markdown](https://rmarkdown.rstudio.com/) and
+  [xml2](https://xml2.r-lib.org/) (`libxml2-dev`) — R document conversion and
+  DOM transforms (`files/make.R`)
+- [ShellCheck](https://www.shellcheck.net/) — Bash static analysis
+  (`make check`)
+- [TeX Live](https://tug.org/texlive/) (`xelatex` and `pdflatex`) — local PDF
+  generation for Markdown and R Markdown Articles
 
 ## Archiving Articles
 
 To retire completed Articles from `main` while preserving history and external
 `blog-assets` images, run `make archive` from a clean `main` branch. Archiving
-permanently reserves the Article slug (`make new-article` and `publish.yml`
-reject slugs with existing `archive/<article>` or `archive/<article>-assets`
-tags) via [slug-reservation.sh](scripts/slug-reservation.sh), and leaves
+permanently reserves the Article Slug (`make new-article` and `publish.yml`
+reject Slugs with existing `archive/<article>` or `archive/<article>-assets`
+tags) via [scripts/slug-reservation.sh](scripts/slug-reservation.sh), and leaves
 `<article>/images/` intact on `blog-assets` so Live Posts continue rendering
 images cleanly:
 
@@ -457,8 +670,8 @@ make archive name=<article>
 
 `make archive` checks that `HEAD` is on `main` with a clean working tree,
 creates local archive reservation tags through
-[slug-reservation.sh](scripts/slug-reservation.sh) (`archive/<article>` on
-`main`, plus `archive/<article>-assets` when `<article>/` exists on
+[scripts/slug-reservation.sh](scripts/slug-reservation.sh) (`archive/<article>`
+on `main`, plus `archive/<article>-assets` when `<article>/` exists on
 `origin/blog-assets`), deletes `<article>/` from `main`, and atomically pushes
 `main` and the created tag refs together.
 
@@ -472,7 +685,7 @@ git archive --format=tar.gz -o "./archives/${article}-assets.tar.gz" \
   "archive/${article}-assets" "$article"
 ```
 
-To list articles in reverse date order you can use the following command:
+To list Articles in reverse date order:
 
 ```bash
 # full path
@@ -482,7 +695,7 @@ find . -type f -name 'article.*md' -exec ls -lt {} +
 find * -type f -name 'article.*md' -printf '%TY-%Tm-%Td %TH:%TM %h\n' | sort -r
 ```
 
-To restore for read-only inspection later:
+To restore an archived Article for read-only inspection later:
 
 ```bash
 git checkout archive/article-2026
