@@ -226,7 +226,7 @@ jobs:
       - build_md
       - build_rmd
     if: >-
-      always() &&
+      !cancelled() &&
       needs.detect.result == 'success' &&
       (needs.build_md.result == 'success' || needs.build_rmd.result == 'success')
 

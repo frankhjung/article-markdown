@@ -6,8 +6,12 @@
 ARTICLES := $(patsubst %/Makefile,%,$(wildcard */Makefile))
 ARTICLE_TARGET := $(or $(output),default)
 SHELL    := /bin/bash
+SHELL_SCRIPTS := scripts/publish-blogger.sh scripts/slug-reservation.sh $(wildcard scripts/blogger/*.sh) $(wildcard scripts/tests/*.sh)
+SHELL_TESTS := $(sort $(wildcard scripts/tests/test-*.sh))
 
-.PHONY: help archive clean image-annotate image-resize list-articles new-article update-links $(ARTICLES) $(ARTICLES:%=%-clean)
+.DELETE_ON_ERROR:
+
+.PHONY: archive check clean help image-annotate image-resize list-articles new-article test update-links $(ARTICLES) $(ARTICLES:%=%-clean)
 
 help: ## Show this help message
 	@echo Markdown Articles Pipeline
@@ -138,3 +142,23 @@ list-articles: ## List all articles
 		| awk '$$3 !~ /files|test/ {sub(/^article\./, "", $$4); printf "%s %s %-3s %s\n", $$1, $$2, $$4, $$3}'
 
 clean: $(ARTICLES:%=%-clean) ## Clean all articles
+
+check: ## Lint and format-check shell scripts
+	@set -euo pipefail; \
+	echo "Checking Bash syntax..."; \
+	bash -n $(SHELL_SCRIPTS); \
+	echo "Running ShellCheck..."; \
+	shellcheck -x -S style $(SHELL_SCRIPTS); \
+	if command -v shfmt >/dev/null 2>&1; then \
+		echo "Checking formatting with shfmt..."; \
+		shfmt -d -i 2 -ci $(SHELL_SCRIPTS); \
+	else \
+		echo "Skipping shfmt (not installed)."; \
+	fi; \
+	echo "All shell checks passed."
+
+test: ## Run offline shell unit and integration tests
+	@set -euo pipefail; \
+	for test_script in $(SHELL_TESTS); do \
+		bash "$$test_script"; \
+	done

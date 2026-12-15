@@ -27,7 +27,7 @@ jobs with conditional branches:
 5. **Publish**: Downloads the artefacts, verifies the slug is not archived,
    runs `scripts/publish-blogger.sh --preflight`, pushes any `.Rmd` `images/*`
    assets to the orphan `blog-assets` branch, and creates or updates a Draft
-   Post via the native Blogger REST API v3 script.
+   Post via the staged native Blogger REST API v3 publisher.
 
 ```mermaid
 ---
@@ -121,14 +121,21 @@ markdown/
 │   ├── article_rmd.mk        # Template R Markdown build rules
 │   ├── make.R                # R script for rendering Rmd
 │   ├── preamble.tex          # PDF preamble
-│   └── puppeteer.json        # Puppeteer config for Mermaid CLI
+│   ├── puppeteer.json        # Puppeteer config for Mermaid CLI
+│   └── theme.xml             # Blogger template XML
 ├── images/                   # Shared images (if used)
 │   └── banner.jpg            # Template banner image
 ├── docs/                     # Project docs (REQ-*, GLOSSARY.md)
 ├── scripts/
-│   ├── publish-blogger.sh    # Native Blogger REST API v3 draft publisher
+│   ├── blogger/
+│   │   ├── payload.sh        # Pure payload extraction/validation/build stage
+│   │   ├── plan.sh           # Pure publish-plan decision stage
+│   │   └── client.sh         # Effectful OAuth/Blogger execution stage
+│   ├── publish-blogger.sh    # Thin CLI facade over staged publisher modules
 │   ├── slug-reservation.sh   # Shared archived-slug reservation checks
 │   └── tests/
+│       ├── test-blogger-payload.sh   # Payload stage offline unit tests
+│       ├── test-blogger-plan.sh      # Publish-plan stage offline unit tests
 │       └── test-slug-reservation.sh  # Slug reservation integration tests
 ├── <article>/                # Article subfolder
 │   ├── article.md|.Rmd       # Main content
@@ -139,6 +146,7 @@ markdown/
 │   ├── images/               # Article images
 │   └── [public/]             # Build output for article HTML and PDF files
 └── .github/workflows/
+    ├── ci.yml                # Automated shell lint and offline test pipeline
     └── publish.yml           # Blogger publishing pipeline
 ```
 
@@ -279,13 +287,21 @@ in the Blogger UI. It employs conditional validation for inputs:
 
 ### Local Testing and Post Payloads
 
-Both `.md` (embedded base64 images via `--embed-resources`) and `.Rmd` (external
-`blog-assets` images) builds produce a standalone `public/article.html` Compiled
-Article for local review. When publishing, `scripts/publish-blogger.sh` strips
-embedded `<style>` blocks and duplicate `<header id="title-block-header">`
-metadata, keeps external HTTPS `<head>` scripts plus `<body>` content, enforces
-the `1,000,000`-byte Post Payload limit, and always sends an explicit
-`"labels": [...]` JSON array:
+Both `.md` (embedded base64 images via `--embed-resources`) and `.Rmd`
+(external `blog-assets` images) builds produce a standalone
+`public/article.html` Compiled Article for local review. When publishing,
+`scripts/publish-blogger.sh` orchestrates three staged modules:
+
+- `scripts/blogger/payload.sh` (pure): strips embedded `<style>` blocks and
+  duplicate `<header id="title-block-header">` metadata, keeps external HTTPS
+  `<head>` scripts plus `<body>` content, validates tag `src` constraints, and
+  enforces the `1,000,000`-byte Post Payload limit
+- `scripts/blogger/plan.sh` (pure): converts exact-title match records into a
+  deterministic Publish Plan (`create`, `update`, or `abort`)
+- `scripts/blogger/client.sh` (effectful): handles OAuth exchange, paginated
+  title scans, bounded retries, and Draft `POST`/`PATCH` calls
+
+The final request body always sends an explicit `"labels": [...]` JSON array:
 
 ```bash
 # Offline inspection of the extracted JSON Post Payload
@@ -299,6 +315,20 @@ scripts/publish-blogger.sh --preflight \
   --source-file test-md/public/article.html \
   --title "Title Here" \
   --labels "test"
+```
+
+### Offline Stage Tests
+
+Run shell lint/format checks and offline unit/integration tests via Make or
+directly:
+
+```bash
+make check
+make test
+
+# Or run individual staged publisher unit tests directly
+bash scripts/tests/test-blogger-payload.sh
+bash scripts/tests/test-blogger-plan.sh
 ```
 
 ### External R Markdown Images (`blog-assets`)
@@ -345,7 +375,7 @@ Used to build HTML articles from Markdown.
 
 ```bash
 # Pull image
-docker pull frankhjung/pandoc:3.1.11.1
+docker pull frankhjung/pandoc:3.11
 ```
 
 ### GNUR (GHCR)
@@ -354,7 +384,7 @@ Used to build HTML articles from R Markdown.
 
 ```bash
 # Pull image
-docker pull ghcr.io/frankhjung/gnur:4.5.2
+docker pull ghcr.io/frankhjung/gnur:4.6.2
 ```
 
 ## Mermaid Diagrams

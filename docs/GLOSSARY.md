@@ -37,6 +37,12 @@ A Post stored privately on Blogger (`DRAFT` status) for author review and manual
 publication. Automated publishing creates or updates only Draft Posts and never
 transitions a Post to Live Post or Scheduled Post status.
 
+## Effectful Stage
+
+A publisher module that is allowed to perform side effects such as OAuth token
+exchange, Blogger API reads, retries, and Draft Post writes. In this repository
+the effectful stage is `scripts/blogger/client.sh`.
+
 ## Labels
 
 The classification categories attached to a Post on Blogger. By default, Labels
@@ -65,6 +71,29 @@ date headers, and without embedded theme stylesheets) plus any required external
 HTTPS script elements.
 
 _Avoid_: article HTML
+
+## Publish Plan
+
+The deterministic decision (`create`, `update`, or `abort`) derived from
+comparing a target Article title against existing Blogger Posts before any
+remote write occurs. A Publish Plan captures the chosen action, the target Draft
+Post identifier when updating, and the conflicting matches and reason when
+aborting.
+
+_Avoid_: write action, diff
+
+## Publisher Facade
+
+The thin CLI entrypoint (`scripts/publish-blogger.sh`) that parses flags,
+orchestrates staged modules, and preserves backwards-compatible workflow and
+environment contracts without owning Blogger domain rules directly.
+
+## Pure Stage
+
+A publisher module that must not perform network, OAuth, or `curl` side
+effects. Pure stages in this repository are `scripts/blogger/payload.sh`
+(payload extraction and validation) and `scripts/blogger/plan.sh` (Publish Plan
+decision logic).
 
 ## Scheduled Post
 

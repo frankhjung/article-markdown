@@ -1,0 +1,43 @@
+---
+name: ci scripts
+
+on:
+  push:
+    paths:
+      - "scripts/**"
+      - ".github/workflows/**"
+      - "Makefile"
+  pull_request:
+    paths:
+      - "scripts/**"
+      - ".github/workflows/**"
+      - "Makefile"
+  workflow_dispatch:
+
+jobs:
+  scripts:
+    name: check and test scripts
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: shallow checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+
+      - name: syntax and shellcheck
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t scripts < <(
+            find scripts -type f -name '*.sh' | sort
+          )
+          bash -n "${scripts[@]}"
+          shellcheck -x -S style "${scripts[@]}"
+          if command -v shfmt >/dev/null 2>&1; then
+            shfmt -d -i 2 -ci "${scripts[@]}"
+          fi
+
+      - name: run offline script tests
+        shell: bash
+        run: make test
