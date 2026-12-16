@@ -21,9 +21,10 @@ OAuth exchanges, and Blogger API calls) so core logic is testable offline.
 | :--- | :--- | :--- |
 | [Makefile](Makefile) | Orchestration | Creates Articles, builds HTML/PDF, resizes/annotates images, archives Articles, and runs lint/test suites |
 | [config/runtimes.json](config/runtimes.json) | Runtime Policy | Single source of truth for pinned Pandoc and GNU R container tags verified against workflows |
-| [files/article_md.mk](files/article_md.mk) | MD Build Rules | Hard-linked into `.md` Articles; renders HTML via Pandoc (`--embed-resources`), PDF via XeLaTeX, and Mermaid PNGs |
+| [files/article_md.mk](files/article_md.mk) | MD Build Rules | Hard-linked into `.md` Articles; renders HTML via Pandoc (`--embed-resources`, `--math-method=mathml`), PDF via XeLaTeX, and Mermaid PNGs |
 | [files/article_rmd.mk](files/article_rmd.mk) | Rmd Build Rules | Hard-linked into `.Rmd` Articles; delegates HTML and PDF builds to `make.R` and Mermaid rendering to `mmdc` |
 | [files/make.R](files/make.R) | Transform Pipeline | Compiles `.Rmd` via `rmarkdown`, stages static and `knitr` images, normalises DOM via `xml2`, and enforces the Validation Gate |
+| [files/theme.xml](files/theme.xml) | Theme Template | Minimal Layouts v3 Blogger XML template uploaded via the Blogger UI; governs site widgets, system typography, and Post Payload styling |
 | [scripts/publish_plan.py](scripts/publish_plan.py) | Pure Stage | Resolves the Build Plan from dispatch inputs and YAML front matter, writes/verifies `manifest.json`, and checks Runtime Policy drift |
 | [scripts/slug-reservation.sh](scripts/slug-reservation.sh) | Guard & Archival | Validates lowercase kebab-case Slugs, blocks reuse of archived Slugs, and records `archive/<slug>` tags |
 | [scripts/publish-assets.sh](scripts/publish-assets.sh) | Effectful Stage | Syncs staged `.Rmd` images into `<slug>/images/` on the orphan `blog-assets` Asset Branch without force-pushing |
@@ -92,7 +93,8 @@ Key steps during `make <slug>` for a Markdown Article:
    [files/article_md.mk](files/article_md.mk)), running `update-date` followed
    by the default `article.html` target.
 2. Pandoc converts GitHub-Flavoured Markdown (`article.md`) to standalone HTML5
-   with embedded CSS and base64-encoded images (`public/article.html`).
+   with embedded CSS, native MathML (`--math-method=mathml`), and base64-encoded
+   images (`public/article.html`).
 3. Optional `make mermaid` renders `files/*.mmd` diagrams into `images/*.png`
    before HTML generation; `make pdf` compiles `public/<slug>.pdf` via XeLaTeX.
 4. In GitHub Actions (`build_md`), compilation runs inside
@@ -542,6 +544,21 @@ Asset Branch instead of base64-encoding them inside `article.html`:
 - Local builds without `IMAGE_BASE_URL` keep relative `src="images/<file>"`
   paths so `public/article.html` opens offline from `public/images/`.
 
+### Blogger Theme Template
+
+The Blogger Theme Template ([files/theme.xml](files/theme.xml)) is maintained
+manually in this repository and uploaded through the Blogger web interface:
+
+- **Minimal widgets:** Retains `Header1`, `Blog1`, `Profile1`,
+  `BlogArchive1`, `BlogSearch1`, `Attribution1`, and `ReportAbuse1`.
+- **Zero-latency system typography:** Drops all external Google Fonts in favour
+  of a native `system-ui` sans-serif stack aligned with
+  [files/article.css](files/article.css).
+- **Mathematics ownership:** Plain Markdown Articles compile TeX equations to
+  native HTML5 `<math>` at build time (`--math-method=mathml`), while R
+  Markdown Articles retain per-Post MathJax in [files/make.R](files/make.R)
+  without a global MathJax script in `files/theme.xml`.
+
 ### Required Secrets
 
 Configure these in **Settings** → **Secrets and variables** → **Actions**
@@ -562,14 +579,16 @@ and [docs/refresh_token.md](docs/refresh_token.md) for setup instructions.
 ## Quality Checks and Offline Tests
 
 The CI workflow ([ci.yml](.github/workflows/ci.yml)) runs automatically on
-pushes and pull requests touching `config/`, `scripts/`, `files/make.R`,
-`test-rmd/`, `.github/workflows/`, or `Makefile`. Run the same checks locally:
+pushes and pull requests touching `config/`, `scripts/`, `files/article_md.mk`,
+`files/make.R`, `files/theme.xml`, `test-rmd/`, `.github/workflows/`, or
+`Makefile`. Run the same checks locally:
 
 ```bash
 make check              # Bash syntax, ShellCheck, shfmt, Python/ruff,
                         # Runtime Policy drift check, and R lintr
 make test               # Runs test-shell, test-python, and test-rmd-pipeline
 make test-shell         # Offline Bash unit and integration tests
+make test-theme         # Offline Blogger theme and MathML validation tests
 make test-python        # Offline Python Build Plan and manifest tests
 make test-rmd-pipeline  # Offline R Markdown Transform Pipeline unit tests
 make test-rmd-roundtrip # End-to-end Rmd render to Post Payload check
@@ -582,6 +601,7 @@ bash scripts/tests/test-blogger-payload.sh
 bash scripts/tests/test-blogger-plan.sh
 bash scripts/tests/test-publish-assets.sh
 bash scripts/tests/test-slug-reservation.sh
+bash scripts/tests/test-theme-xml.sh
 python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
 Rscript scripts/tests/test-rmd-pipeline.R
 bash scripts/tests/test-rmd-payload.sh  # requires rmarkdown and xml2

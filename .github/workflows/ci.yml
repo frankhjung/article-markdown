@@ -6,7 +6,9 @@ on:
     paths:
       - "config/**"
       - "scripts/**"
+      - "files/article_md.mk"
       - "files/make.R"
+      - "files/theme.xml"
       - "test-rmd/**"
       - ".github/workflows/**"
       - "Makefile"
@@ -14,7 +16,9 @@ on:
     paths:
       - "config/**"
       - "scripts/**"
+      - "files/article_md.mk"
       - "files/make.R"
+      - "files/theme.xml"
       - "test-rmd/**"
       - ".github/workflows/**"
       - "Makefile"

@@ -92,11 +92,10 @@ non-zero on `"abort"`, printing `.reason` to stderr.
   [publish-blogger.sh](../scripts/publish-blogger.sh) CLI flags, environment
   variables, exit codes, and [publish.yml](../.github/workflows/publish.yml)
   invocations.
-- **Explicit non-goals** (deferred to
-  [REQ-008](REQ-008-publisher-hardening-backlog.md)): replacing shell-based
-  HTML extraction with a structured parser, removing or changing credential CLI
-  flags, altering Blogger API v3 behaviour, and adding full mock HTTP/OAuth
-  integration tests for `scripts/blogger/client.sh`.
+- **Explicit non-goals:** Replacing shell-based HTML extraction with a
+  structured parser, removing or changing credential CLI flags, altering Blogger
+  API v3 behaviour, and adding full mock HTTP/OAuth integration tests for
+  `scripts/blogger/client.sh`.
 
 ## Consequences
 

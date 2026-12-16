@@ -65,9 +65,7 @@ Policy verified fail-closed in CI.
   [ci.yml](../.github/workflows/ci.yml)) — PDF rendering remains local-only —
   replacing static `uses: docker://` workflow steps with dynamic `docker run`,
   scanning historical completed REQs for older container tags, Blogger
-  publisher client hardening (tracked in
-  [REQ-008](REQ-008-publisher-hardening-backlog.md)), and Makefile hard-link
-  exclusions (tracked in [REQ-009](REQ-009-article-template-link-boundary.md)).
+  publisher client hardening, and Makefile hard-link exclusions.
 
 ## Consequences
 

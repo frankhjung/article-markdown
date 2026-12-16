@@ -12,7 +12,7 @@ PYTHON_SCRIPTS := scripts/publish_plan.py scripts/tests/test_publish_plan.py
 
 .DELETE_ON_ERROR:
 
-.PHONY: archive check clean help image-annotate image-resize list-articles new-article test test-python test-rmd-pipeline test-rmd-roundtrip test-shell update-links $(ARTICLES) $(ARTICLES:%=%-clean)
+.PHONY: archive check clean help image-annotate image-resize list-articles new-article test test-python test-rmd-pipeline test-rmd-roundtrip test-shell test-theme update-links $(ARTICLES) $(ARTICLES:%=%-clean)
 
 help: ## Show this help message
 	@echo Markdown Articles Pipeline
@@ -179,6 +179,10 @@ test-shell: ## Run offline shell unit and integration tests
 	for test_script in $(SHELL_TESTS); do \
 		bash "$$test_script"; \
 	done
+
+test-theme: ## Run offline Blogger theme and MathML validation tests
+	@set -euo pipefail; \
+	bash scripts/tests/test-theme-xml.sh
 
 test-rmd-pipeline: ## Run offline R Markdown pipeline unit tests
 	@set -euo pipefail; \

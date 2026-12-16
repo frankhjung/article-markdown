@@ -22,6 +22,7 @@ article.html: article.md
 	@mkdir -p public
 	@$(PANDOC) \
 		--from=gfm --to=html5 \
+		--math-method=mathml \
 		--metadata date="$(shell date '+%d %B %Y')" \
 		--embed-resources --standalone \
 		--css files/article.css \

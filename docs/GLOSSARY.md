@@ -152,6 +152,16 @@ which Blogger Labels are populated.
 
 _Avoid_: front-matter labels
 
+## Theme Template
+
+The version-controlled Blogger XML layout and skin stylesheet
+(`files/theme.xml`) uploaded manually through the Blogger web interface to
+govern site-wide page elements, navigation widgets, typography, and Post Payload
+presentation. Distinct from `files/article.css`, which styles local Compiled
+Article HTML previews offline.
+
+_Avoid_: Blogger CSS, site stylesheet
+
 ## Transform Pipeline
 
 The ordered sequence of explicit stages in `files/make.R` that compiles an R

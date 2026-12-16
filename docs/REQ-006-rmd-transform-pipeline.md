@@ -36,8 +36,7 @@ policy across R and Bash.
   post-processing note). Fail cleanly if `xml2` is unavailable.
 - **Hard-link propagation scope:** Hard-link updated [make.R](../files/make.R)
   into `cheltenham-climate/make.R` and `test-rmd/make.R` only. Leave legacy
-  `.Rmd` folders (`lean4-proof/` and `magnetic-monopoles/`) untouched (boundary
-  policy tracked in [REQ-008](REQ-008-publisher-hardening-backlog.md)).
+  `.Rmd` folders (`lean4-proof/` and `magnetic-monopoles/`) untouched.
 
 ### Ordered Transform Pipeline and Temporary Staging
 
