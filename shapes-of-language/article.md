@@ -58,11 +58,11 @@ combined an audio analyser with a language model, correctly identifying species
 it had never heard before about 20 per cent of the time across a 200-species
 test ([ESP announcement][naturelm-blog]).
 
-Following an April 2026 update, ESP previewed [NatureLM-audio 2.0][naturelm-2]
-on 30 November. The new version also reads spectrograms as images to outline
-individual calls, label call types, and break songs into parts. It remains an
-early preview – limited to 30-second demo clips, not yet publicly released,
-strongest on birds, and still beaten by specialist tools on narrow tasks.
+ESP previewed [NatureLM-audio 2.0][naturelm-2] on 30 November. The new version
+also reads spectrograms as images to outline individual calls, label call types,
+and break songs into parts. It remains an early preview – limited to 30-second
+demo clips, not yet publicly released, strongest on birds, and still beaten by
+specialist tools on narrow tasks.
 
 Crucially, its output is labelled data, not conversation. Declining the XPRIZE
 for two-way interspecies communication on [10 December][esp-xprize], ESP noted
@@ -72,7 +72,7 @@ that two-way exchange is not its end goal; its approach starts with listening.
 
 The second rung looks for repeating patterns inside animal calls without
 assuming human-like meaning. In 2024, [Project CETI][ceti-whale] analysed
-8,nearly 9,000 Eastern Caribbean sperm whale click sequences (called codas) and
+nearly 9,000 Eastern Caribbean sperm whale click sequences (called codas) and
 described a mix-and-match "phonetic alphabet" built from 18 rhythms, five
 speeds, subtle shifts in timing, and extra clicks.
 
@@ -123,11 +123,7 @@ Proving objective understanding may sometimes be impossible. Their gold
 standard is behavioural: generate a synthetic signal that triggers a measurable
 response, just as a call from another member of its own species would.
 
-That bar collides with ESP's caution that playbacks should be used sparingly
-for specific scientific questions. Because humpback songs spread culturally
-between groups, racing to "sing" before knowing what songs mean could disrupt a
-culture millions of years old – a live tension as initiatives like the Coller
-Dolittle Challenge push playback testing forward.
+That standard collides with ESP's advice to use playbacks sparingly, and only for specific scientific questions. Humpback songs, for instance, spread between groups, so rushing to "sing" back without understanding them risks disrupting a culture millions of years old. Prizes like the Coller Dolittle Challenge are raising that tension by accelerating playback testing.
 
 ## How LLM Geometry Bridges Human Disciplines
 
