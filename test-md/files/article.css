@@ -5,6 +5,8 @@
 
 :root {
   --accent: #1771ad;
+  --accent-hover: #125a8a;
+  --italic: #3b556e;
   --text: #333;
   --background: #ffffff;
 }
@@ -38,7 +40,11 @@ p {
 }
 
 em, i {
-  color: var(--accent);
+  color: var(--italic);
+}
+
+a em, a i {
+  color: inherit;
 }
 
 .author, .date {
@@ -51,6 +57,7 @@ a {
 }
 
 a:hover {
+  color: var(--accent-hover);
   text-decoration: underline;
 }
 
@@ -66,22 +73,39 @@ blockquote {
 }
 
 pre {
-  border-radius: 4px;
-  padding: 1em;
+  border-radius: 6px;
+  padding: 0.85em 1em;
+  margin: 1em 0;
   overflow-x: auto;
-  font-family: "Monaco", "Consolas", "Courier New", monospace;
-  font-size: 0.9em;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, Monaco,
+    "Courier New", monospace;
+  font-size: 0.825em;
+  line-height: 1.45;
+  color: #24292e;
   background: #f6f8fa;
-  border: 1px solid #e1e4e8;
+  border: 1px solid #d8dee4;
+  border-left: 3px solid var(--accent);
 }
 
 code {
-  padding: 0.25em 0.5em;
+  padding: 0.15em 0.4em;
   border-radius: 3px;
-  font-family: "Monaco", "Consolas", "Courier New", monospace;
-  font-size: 0.9em;
-  background: #f6f8fa;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, Monaco,
+    "Courier New", monospace;
+  font-size: 0.75em;
+  color: #24292e;
+  background: #f3f6f9;
   border: 1px solid #e1e4e8;
+}
+
+pre code {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  white-space: pre;
 }
 
 table {
