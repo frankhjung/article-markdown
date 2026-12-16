@@ -24,7 +24,7 @@
 
 <!-- Variable definitions -->
 
-<Variable name="keycolor" description="Main Color" type="color" default="#2196f3"  value="#2196f3"/>
+<Variable name="keycolor" description="Main Color" type="color" default="#2196f3"  value="#1771ad"/>
 <Variable name="startSide" description="Start side in blog language" type="automatic" default="left" hideEditor="true" />
 <Variable name="endSide" description="End side in blog language" type="automatic" default="right" hideEditor="true" />
 
@@ -66,13 +66,13 @@
 <Group description="Links">
   <Variable name="body.link.color" description="Link color"
       type="color"
-      default="#2196f3"  value="#2196f3"/>
+      default="#2196f3"  value="#1771ad"/>
   <Variable name="body.link.visited.color" description="Visited link color"
       type="color"
-      default="$(body.link.color)"  value="#2196f3"/>
+      default="$(body.link.color)"  value="#1771ad"/>
   <Variable name="body.link.hover.color" description="Link Hover Color"
       type="color"
-      default="$(body.link.color)"  value="#2196f3"/>
+      default="$(body.link.color)"  value="#125a8a"/>
 </Group>
 
 <Group description="Blog title" selector="div.widget.Header">
@@ -85,7 +85,7 @@
   <Variable name="header.icons.color"
       description="Background icons color"
       type="color"
-      default="#fff"  value="#2196f3"/>
+      default="#fff"  value="#1771ad"/>
 </Group>
 
 <Group description="Tabs text" selector="div.widget.PageList">
@@ -191,22 +191,22 @@
   <Variable name="popularposts.link.color"
       description="Popular post link color"
       type="color"
-      default="$(body.link.color)"  value="#2196f3"/>
+      default="$(body.link.color)"  value="#1771ad"/>
 </Group>
 
 <Group description="Post navigation" selector='div.blog-pager'>
   <Variable name="posts.navigation.link.color"
       description="Post navigation links color"
       type="color"
-      default="$(body.link.color)"  value="#2196f3"/>
+      default="$(body.link.color)"  value="#1771ad"/>
   <Variable name="posts.navigation.link.visited.color"
       description="Post navigation links visited color"
       type="color"
-      default="$(body.link.visited.color)"  value="#2196f3"/>
+      default="$(body.link.visited.color)"  value="#1771ad"/>
   <Variable name="posts.navigation.link.hover.color"
       description="Post navigations links hover color"
       type="color"
-      default="$(body.link.hover.color)"  value="#2196f3"/>
+      default="$(body.link.hover.color)"  value="#125a8a"/>
 </Group>
 
 <Group description="Sidebar" selector="div.sidebar-container">
@@ -252,7 +252,7 @@
   <Variable name="labels.text.color"
       description="Label text color"
       type="color"
-      default="$(body.link.color)"  value="#2196f3"/>
+      default="$(body.link.color)"  value="#1771ad"/>
   <Variable name="labels.background.color"
       description="Label background color"
       type="color"
@@ -268,7 +268,7 @@
       default="$(body.text.color)"  value="#5c5c5c"/>
   <Variable name="attribution.link.color" description="Attribution link color"
       type="color"
-      default="$(body.link.color)"  value="#2196f3"/>
+      default="$(body.link.color)"  value="#1771ad"/>
   <Variable name="attribution.icon.color" description="Attribution icon color"
       type="color"
       default="#707070"
@@ -2627,7 +2627,19 @@ margin-left:40px
   color: #fff;
   font-weight: bold;
 }
+.post-body em,
+.post-body i {
+  color: #3b556e;
+}
+.post-body a em,
+.post-body a i {
+  color: inherit;
+}
 @media print {
+  .post-body em,
+  .post-body i {
+    color: #000;
+  }
   .post-body pre,
   .post-body code {
     color: #000;
