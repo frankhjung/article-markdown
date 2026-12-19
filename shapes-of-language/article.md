@@ -13,7 +13,7 @@ call means. Between those two statements sits a three-rung ladder:
 discovery** (emerging), and **translation** (unproven – and, in some cases,
 possibly unprovable).
 
-An [interview with Aza Raskin][startalk], co-founder of the [Earth Species
+A [presentation by Aza Raskin][sxsw2026], co-founder of the [Earth Species
 Project][esp] (ESP), sparked my interest in the "shape" of language: mapping
 whale clicks or birdsong as geometric spaces so AI might align two
 communication systems without a dictionary. One condition governs all three
@@ -179,4 +179,4 @@ could match by ear.
 [platonic]: https://arxiv.org/abs/2405.07987
 [yovel-rechavi]: https://doi.org/10.1016/j.cub.2023.06.063
 [modality-gap]: https://arxiv.org/abs/2203.02053
-[startalk]: https://youtu.be/YJOQFOXkxnE
+[sxsw2026]: https://www.youtube.com/live/QrJUmonmPw0
